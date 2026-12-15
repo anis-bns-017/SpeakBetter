@@ -1,7 +1,6 @@
 // apps/web/src/i18n/core.ts
 // Shared pieces of the translation system (see i18n/index.tsx).
 
-import { bn } from "./bn";
 
 export type Lang = "en" | "bn";
 export const LANGUAGES: Array<{ code: Lang; name: string; native: string }> = [
@@ -29,10 +28,38 @@ export const setCurrentLang = (lang: Lang) => {
 };
 export const currentLang = (): Lang => current;
 
+/**
+ * The Bangla dictionary is large (all the app's text), so it is downloaded only by people who use Bangla: before
+ * the first screen when Bangla was chosen earlier (main.tsx), or when someone switches to it.
+ */
+let bangla: Record<string, string> = {};
+let banglaLoaded = false;
+let banglaLoading: Promise<void> | null = null;
+
+export const banglaReady = () => banglaLoaded;
+
+export function loadBangla(): Promise<void> {
+  if (banglaLoaded) return Promise.resolve();
+  banglaLoading ??= import("./bn")
+    .then((module) => {
+      bangla = module.bn;
+      banglaLoaded = true;
+    })
+    .catch((error) => {
+      // Offline for a moment: the next attempt tries again (and the app stays in English meanwhile)
+      banglaLoading = null;
+      throw error;
+    });
+  return banglaLoading;
+}
+
+/** The Bangla for an English text, if the dictionary is loaded and has it */
+export const banglaFor = (text: string): string | undefined => bangla[text];
+
 /** Translates text anywhere: in components, hooks, toasts and plain functions */
 export function translate(text: string | null | undefined, vars?: Vars): string {
   if (text == null) return "";
-  return fill(current === "bn" ? (bn[text] ?? text) : text, vars);
+  return fill(current === "bn" ? (bangla[text] ?? text) : text, vars);
 }
 
 /** Short name for translate(), used across the screens */

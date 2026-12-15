@@ -11,12 +11,16 @@ import {
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { SpeakerQueueService } from '../services/queue.service';
+import { VoiceService } from '../voice.service';
 
 @ApiTags('voice-queue')
 @Controller('voice/queue')
 @UseGuards(JwtAuthGuard)
 export class QueueController {
-  constructor(private queueService: SpeakerQueueService) {}
+  constructor(
+    private queueService: SpeakerQueueService,
+    private voiceService: VoiceService,
+  ) {}
 
   @Post(':roomId')
   @ApiOperation({ summary: 'Add user to speaker queue' })
@@ -49,7 +53,8 @@ export class QueueController {
   @Get(':roomId')
   @ApiOperation({ summary: 'Get speaker queue' })
   @ApiResponse({ status: 200, description: 'Queue retrieved' })
-  async getQueue(@Param('roomId') roomId: string) {
+  async getQueue(@Param('roomId') roomId: string, @Req() req: any) {
+    await this.voiceService.assertRoomAccessById(roomId, req.user.id);
     return this.queueService.getQueue(roomId);
   }
 

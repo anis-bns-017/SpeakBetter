@@ -6,12 +6,12 @@
 
 import React from "react";
 import { RefreshCw, WifiOff } from "lucide-react";
-import { bn } from "../../i18n/bn";
+import { banglaFor } from "../../i18n/core";
 
 /** The language provider isn't running yet here (it sits inside the signed-in app), so read the saved choice */
 const tr = (text: string) => {
   try {
-    return localStorage.getItem("sb.lang") === "bn" ? (bn[text] ?? text) : text;
+    return localStorage.getItem("sb.lang") === "bn" ? (banglaFor(text) ?? text) : text;
   } catch {
     return text;
   }

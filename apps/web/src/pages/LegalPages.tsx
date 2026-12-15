@@ -140,6 +140,8 @@ export const PrivacyPage: React.FC = () => (
               <li><strong>MyMemory</strong> and <strong>dictionaryapi.dev</strong> receive single words or sentences you tap to translate or look up.</li>
               <li>Our <strong>email provider</strong> receives your address and the email when we send you one (such as a password reset).</li>
               <li>Your <strong>browser's push service</strong> (from Google, Apple, Mozilla or Microsoft) delivers notifications if you turn them on.</li>
+              <li><strong>Google Fonts</strong> and <strong>flagcdn.com</strong> supply the app's typefaces and country flags. As with any website, they see your device's internet address when your browser fetches them, and nothing else.</li>
+              <li><strong>jsDelivr</strong> and <strong>Hugging Face</strong> supply the speech models that run on your own device (voice-message transcripts, the sound-by-sound check), only when you first use them. Your audio never goes to them.</li>
             </ul>
             <p>If we add an AI conversation partner or live captions, the words you say to them will be sent to that provider to answer you. We'll update this page before that happens.</p>
           </>

@@ -84,13 +84,14 @@ async function bootstrap() {
     const frontendUrl =
       config.get<string>('FRONTEND_URL') || 'http://localhost:5173';
 
-    const allowedOrigins = [
-      frontendUrl,
-      'http://localhost:5173',
-      'http://localhost:5174',
-      'http://127.0.0.1:5173',
-      'http://127.0.0.1:5174',
-    ];
+    // Cookies ride on these requests, so in production only the real site may call the API. Any localhost page
+    // (another app on the visitor's computer) is a development convenience only.
+    const isProduction = config.get<string>('NODE_ENV') === 'production';
+    const allowedOrigins = (config.get<string>('CORS_ORIGINS') || '')
+      .split(',')
+      .map((origin) => origin.trim().replace(/\/$/, ''))
+      .filter(Boolean)
+      .concat(frontendUrl.replace(/\/$/, ''));
 
     app.enableCors({
       origin: (origin, callback) => {
@@ -104,9 +105,9 @@ async function bootstrap() {
           return callback(null, true);
         }
 
-        // Allow any localhost/127.0.0.1 development port
+        // Outside production, any localhost/127.0.0.1 development port
         const isLocalDevelopment =
-          /^https?:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin);
+          !isProduction && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
 
         if (isLocalDevelopment) {
           return callback(null, true);

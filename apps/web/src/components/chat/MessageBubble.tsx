@@ -511,6 +511,13 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   const editHistory = message.metadata?.editHistory ?? [];
   const albumItems = (message.attachments ?? []).filter((a) => a.type === "IMAGE" || a.type === "VIDEO");
   const viewedBy = message.metadata?.viewedBy ?? [];
+  /** A photo, video or album: shown edge to edge like Messenger, with no padding or bubble frame around it */
+  const isVisualMedia =
+    !message.isViewOnce && !isLostAttachment && (albumItems.length > 1 || ((isActuallyImage || isActuallyVideo) && Boolean(mediaSrc)));
+  /** The bubble colour, for the caption or reply strip attached to a picture */
+  const mediaTone = isOwn
+    ? "bg-gradient-to-br from-indigo-600 to-violet-600 text-white"
+    : "bg-white text-slate-800 dark:bg-slate-900 dark:text-slate-100";
   const iOpenedViewOnce = viewedBy.some((v) => v.userId === user?.id);
 
   /** Text sent with a photo, video or file (placeholders like the file name aren't captions) */
@@ -606,6 +613,11 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   }, []);
 
   const renderContent = () => {
+    // Deleted: nothing of what it said or showed is left
+    if (message.isDeleted) {
+      return <span className="italic opacity-70">{tr("Message deleted")}</span>;
+    }
+
     // LANGUAGE CORRECTION (diff of the original vs corrected text)
     if (message.type === "CORRECTION") {
       return (
@@ -666,7 +678,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
     if (albumItems.length > 1) {
       const shown = albumItems.slice(0, 4);
       return (
-        <div className="grid grid-cols-2 gap-1 overflow-hidden rounded-xl">
+        <div className="grid grid-cols-2 gap-0.5 overflow-hidden bg-black/5">
           {shown.map((item, i) => (
             <button
               key={item.id}
@@ -682,6 +694,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                 setShowFullImage(true);
               }}
               className={`relative overflow-hidden bg-black/10 ${shown.length === 3 && i === 0 ? "col-span-2 aspect-[2/1]" : "aspect-square"}`}
+              aria-label={item.type === "VIDEO" ? tr("Play video") : tr("Open photo")}
             >
               {item.type === "VIDEO" ? (
                 <>
@@ -849,10 +862,10 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
       return (
         <motion.div
           whileHover={{ scale: 1.01 }}
-          className="relative group/media overflow-hidden rounded-xl border border-black/5 dark:border-white/10 my-1"
+          className="relative group/media overflow-hidden bg-slate-100 dark:bg-slate-800"
         >
           {imageError ? (
-            <div className="flex items-center gap-2 p-4 bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 rounded-xl">
+            <div className="flex min-h-[120px] items-center justify-center gap-2 p-4 bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
               <ImageIcon className="w-4 h-4" />
               <span className="text-xs font-medium">{tr("Failed to load image")}</span>
             </div>
@@ -861,7 +874,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
               <img
                 src={mediaSrc}
                 alt={tr("Attachment")}
-                className="w-full max-h-80 object-cover rounded-xl cursor-zoom-in transition-all duration-300 hover:scale-[1.02]"
+                className="block w-full h-auto max-h-[420px] min-h-[120px] object-cover cursor-zoom-in transition-transform duration-300 hover:scale-[1.015]"
                 onClick={() => {
                   setImageZoom(1);
                   setImageRotation(0);
@@ -870,7 +883,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                 loading="lazy"
                 onError={() => setImageError(true)}
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover/media:opacity-100 transition-all duration-300 flex items-end justify-between p-3 pointer-events-none">
+              <div className="absolute inset-0 bg-gradient-to-b from-black/50 via-transparent to-transparent opacity-0 group-hover/media:opacity-100 transition-all duration-300 flex items-start justify-between p-2.5 pointer-events-none">
                 <div className="flex items-center gap-2 pointer-events-auto">
                   <button
                     type="button"
@@ -894,6 +907,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                     link.click();
                     document.body.removeChild(link);
                   }}
+                  aria-label={tr("Download")}
                   className="p-1.5 bg-black/40 backdrop-blur-md rounded-full text-white hover:bg-black/60 transition-colors pointer-events-auto"
                 >
                   <Download className="w-3.5 h-3.5" />
@@ -908,11 +922,11 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
     // VIDEO
     if (isActuallyVideo && mediaSrc) {
       return (
-        <div className="overflow-hidden rounded-xl border border-black/5 dark:border-white/10 my-1">
+        <div className="overflow-hidden bg-black">
           <video
             src={mediaSrc}
             controls
-            className="w-full max-h-80 rounded-xl"
+            className="block w-full max-h-[420px] bg-black"
             poster={(message as { thumbnailUrl?: string }).thumbnailUrl}
             playsInline
           />
@@ -1236,12 +1250,19 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           /* Main Chat Bubble */
           <motion.div
             layout
-            className={`relative p-4 sm:p-4.5 rounded-2xl text-xs sm:text-[13px] space-y-2.5 shadow-lg transition-all ${
-              isOwn
-                ? "bg-gradient-to-br from-indigo-600 to-violet-600 text-white rounded-tr-sm shadow-indigo-500/20 dark:shadow-indigo-500/30"
-                : "bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 border border-slate-200/80 dark:border-slate-800 rounded-tl-sm shadow-slate-200/50 dark:shadow-slate-800/30"
+            className={`relative text-xs sm:text-[13px] transition-all ${
+              isVisualMedia
+                ? `w-80 max-w-full overflow-hidden rounded-[20px] shadow-md shadow-black/10 ring-1 ring-black/5 dark:ring-white/10 ${isOwn ? "rounded-tr-md" : "rounded-tl-md"}`
+                : `p-4 sm:p-4.5 rounded-2xl space-y-2.5 shadow-lg ${
+                    isOwn
+                      ? "bg-gradient-to-br from-indigo-600 to-violet-600 text-white rounded-tr-sm shadow-indigo-500/20 dark:shadow-indigo-500/30"
+                      : "bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 border border-slate-200/80 dark:border-slate-800 rounded-tl-sm shadow-slate-200/50 dark:shadow-slate-800/30"
+                  }`
             } ${isSelected ? "ring-2 ring-indigo-400 ring-offset-2 dark:ring-offset-slate-900" : mentionsMe ? "ring-2 ring-amber-300/70" : ""}`}
           >
+            {(() => {
+              const headerParts = (
+                <>
             {(message.metadata?.forwarded || mentionsMe) && (
               <div className={`flex items-center gap-2 text-[11px] font-semibold italic ${isOwn ? "text-indigo-100/80" : "text-slate-400"}`}>
                 {message.metadata?.forwarded && (
@@ -1254,7 +1275,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                 )}
               </div>
             )}
-            {!isOwn && message.sender?.name && !isPureVoiceMessage && (
+            {!isOwn && message.sender?.name && !isPureVoiceMessage && !isVisualMedia && (
               <div className="font-bold text-[11px] text-indigo-600 dark:text-indigo-400 tracking-wide">
                 {message.sender.name}
               </div>
@@ -1279,9 +1300,17 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
               </motion.div>
             )}
 
+                </>
+              );
+              const contentPart = (
+                <>
             {/* data-message-text lets the word-lookup popup save the full sentence as context */}
             <div data-message-text={message.content ?? ""}>{renderContent()}</div>
 
+                </>
+              );
+              const footerParts = (
+                <>
             {/* Caption sent with a photo, video or file */}
             {caption && !message.isViewOnce && (
               <p className="leading-relaxed whitespace-pre-wrap break-words" data-message-text={caption}>
@@ -1433,6 +1462,38 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
               {isOwn && renderMessageStatus()}
             </div>
             )}
+                </>
+              );
+              if (!isVisualMedia) {
+                return (
+                  <>
+                    {headerParts}
+                    {contentPart}
+                    {footerParts}
+                  </>
+                );
+              }
+              const hasHeader = Boolean(message.metadata?.forwarded || mentionsMe || (message.replyTo && message.type !== "CORRECTION"));
+              const hasFooter = Boolean(caption) || Boolean(translation);
+              return (
+                <>
+                  {hasHeader && <div className={`${mediaTone} space-y-2 px-3 pb-2 pt-2.5`}>{headerParts}</div>}
+                  <div className="relative">
+                    {contentPart}
+                    {/* With nothing written under it, the time sits on the picture */}
+                    {!hasFooter && (
+                      <span className="pointer-events-none absolute bottom-1.5 right-1.5 flex items-center gap-1 rounded-full bg-black/45 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm">
+                        {message.isEdited && <Pencil className="h-2.5 w-2.5" aria-label={tr("edited")} />}
+                        {message.expiresAt && <Timer className="h-2.5 w-2.5" />}
+                        {format(new Date(message.createdAt), "HH:mm")}
+                        {isOwn && renderMessageStatus()}
+                      </span>
+                    )}
+                  </div>
+                  {hasFooter && <div className={`${mediaTone} space-y-1.5 px-3 py-2`}>{footerParts}</div>}
+                </>
+              );
+            })()}
           </motion.div>
         )}
 

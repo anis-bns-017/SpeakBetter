@@ -4,6 +4,7 @@ import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { Sidebar } from "../components/Sidebar";
 import { NotificationBell, NotificationsLive } from "../components/notifications/NotificationBell";
 import { TimezoneSync } from "../components/account/TimezoneSync";
+import { DirectCallProvider } from "../components/calls/DirectCallProvider";
 import { CelebrationLayer } from "../components/gamification/CelebrationLayer";
 import { useAuth } from "../contexts/useAuth";
 import { useSidebar } from "../contexts/SidebarContext";
@@ -197,6 +198,7 @@ const AppLayout = () => {
   } as React.CSSProperties;
 
   return (
+    <DirectCallProvider>
     <div className="min-h-screen bg-page" style={style}>
       {/* First stop for keyboard users: jump past the sidebar to the page */}
       <a
@@ -229,6 +231,7 @@ const AppLayout = () => {
         </main>
       </div>
     </div>
+    </DirectCallProvider>
   );
 };
 

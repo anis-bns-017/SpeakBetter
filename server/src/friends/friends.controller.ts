@@ -114,8 +114,8 @@ export class FriendsController {
   // ============ ONLINE STATUS ============
 
   @Get('online/:userId')
-  async getOnlineStatus(@Param('userId') userId: string) {
-    return this.friendsService.getOnlineStatus(userId);
+  async getOnlineStatus(@Param('userId') userId: string, @Request() req) {
+    return this.friendsService.getOnlineStatus(userId, req.user.id);
   }
 
   @Post('online/update')

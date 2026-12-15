@@ -138,6 +138,11 @@ export const NotificationsLive: React.FC = () => {
           });
       }
     });
+    // Calls ring on any page: hand them to the call provider (components/calls)
+    socket.on("call:incoming", (call: unknown) => window.dispatchEvent(new CustomEvent("sb:call", { detail: { type: "incoming", call } })));
+    socket.on("call:update", (call: unknown) => window.dispatchEvent(new CustomEvent("sb:call", { detail: { type: "update", call } })));
+    // Back after a dropped connection: anything ringing that we missed?
+    socket.on("connect", () => window.dispatchEvent(new Event("sb:call-sync")));
     socket.on("notification:read", ({ unread }: { unread: number }) => {
       // Read in another tab: the list is refreshed next time it opens
       queryClient.setQueryData<NotificationPage>(NOTIFICATIONS_KEY, (page) => (page ? { ...page, unread } : page));

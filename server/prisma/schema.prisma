@@ -559,6 +559,8 @@ model User {
   blockedUsers           Block[]                 @relation("Blocker")
   blockedBy              Block[]                 @relation("Blocked")
   chatParticipants       ChatParticipant[]
+  callsMade              DirectCall[]          @relation("DirectCallCaller")
+  callsReceived          DirectCall[]          @relation("DirectCallCallee")
   messages               Message[]
   reactions              Reaction[]
   readReceipts           ReadReceipt[]
@@ -655,6 +657,7 @@ model User {
   pushSubscriptions        PushSubscription[]
   dictationResults         DictationResult[]
   gameResults              GameResult[]
+  exerciseAnswers          ExerciseAnswer[]
   roleplayProgress         RoleplayProgress[]
   shadowingProgress        ShadowingProgress[]
   challengesSent           FriendChallenge[]        @relation("ChallengesSent")
@@ -842,6 +845,7 @@ model Chat {
   disappearingSeconds Int?
   participants        ChatParticipant[]
   messages            Message[]
+  calls               DirectCall[]
   scheduledMessages   ScheduledMessage[]
   createdAt           DateTime           @default(now())
   updatedAt           DateTime           @updatedAt
@@ -3060,4 +3064,47 @@ model VocabSizeTest {
   finishedAt DateTime?
 
   @@index([userId, createdAt])
+}
+
+/// A voice or video call between the two people of a private chat
+model DirectCall {
+  id         String    @id @default(cuid())
+  chatId     String
+  chat       Chat      @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  callerId   String
+  caller     User      @relation("DirectCallCaller", fields: [callerId], references: [id], onDelete: Cascade)
+  calleeId   String
+  callee     User      @relation("DirectCallCallee", fields: [calleeId], references: [id], onDelete: Cascade)
+  /// AUDIO or VIDEO
+  kind       String
+  /// RINGING, ACTIVE, ENDED, MISSED, DECLINED, CANCELLED
+  status     String    @default("RINGING")
+  createdAt  DateTime  @default(now())
+  answeredAt DateTime?
+  endedAt    DateTime?
+
+  @@index([callerId, status])
+  @@index([calleeId, status])
+  @@index([chatId, createdAt])
+}
+
+/// One answer in Exercises: for progress by skill and topic, and to bring back what you got wrong
+model ExerciseAnswer {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// The exercise id, e.g. "g|a1-to-be|q1"
+  itemId    String
+  /// grammar, vocabulary, usage, spelling, reading or listening
+  skill     String
+  /// e.g. "grammar:a1-to-be" or "usage:prepositions"
+  topicKey  String
+  topic     String
+  correct   Boolean
+  /// YYYY-MM-DD on the learner's own clock
+  day       String
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([userId, itemId])
 }

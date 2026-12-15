@@ -46,6 +46,7 @@ export class AccountExportService {
       { key: 'wordPackProgress', run: () => p.vocabPackProgress.findMany(mine) },
       { key: 'dictation', run: () => p.dictationResult.findMany(newest) },
       { key: 'wordGames', run: () => p.gameResult.findMany(newest) },
+      { key: 'exerciseAnswers', run: () => p.exerciseAnswer.findMany(newest) },
       { key: 'rolePlay', run: () => p.roleplayProgress.findMany(mine) },
       { key: 'shadowing', run: () => p.shadowingProgress.findMany(mine) },
       {
@@ -57,6 +58,19 @@ export class AccountExportService {
             orderBy: { createdAt: 'desc' },
             take: EXPORT_ROW_LIMIT,
           }),
+      },
+      {
+        // Calls in private chats: when, how long and how they ended (never anything that was said)
+        key: 'calls',
+        run: async () => {
+          const calls = await p.directCall.findMany({
+            where: { OR: [{ callerId: userId }, { calleeId: userId }] },
+            select: { id: true, chatId: true, callerId: true, kind: true, status: true, createdAt: true, answeredAt: true, endedAt: true },
+            orderBy: { createdAt: 'desc' },
+            take: EXPORT_ROW_LIMIT,
+          });
+          return calls.map(({ callerId, ...call }) => ({ ...call, youCalled: callerId === userId }));
+        },
       },
       {
         key: 'following',

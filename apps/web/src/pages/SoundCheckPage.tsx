@@ -11,7 +11,7 @@ import { Link } from "react-router-dom";
 import { AudioLines, CheckCircle2, Headphones, Loader2, Mic, RotateCcw, Square, TriangleAlert, Volume2 } from "lucide-react";
 import { PageHeader } from "../components/ui";
 import { getMicrophone, microphoneErrorMessage, microphoneSupport, microphoneUnavailableMessage } from "../lib/microphone";
-import { SPEECH_CONSTRAINTS } from "../lib/voiceAudio";
+import { SPEECH_CONSTRAINTS } from "../lib/speechConstraints";
 import { measureBlock, soundStats, soundVerdict, type SoundStats, type SoundVerdict } from "../lib/soundCheck";
 import { tr } from "../i18n/core";
 

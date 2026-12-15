@@ -3,6 +3,7 @@ import {
   NotFoundException,
   BadRequestException,
   ForbiddenException,
+  Logger,
   Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -14,6 +15,7 @@ import { ActivityService, XP_REWARDS, CHAT_XP_DAILY_CAP } from '../learning/acti
 import { ReviewService } from '../learning/review.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { ChatPrivacyService } from './chat-privacy.service';
+import { destroyCloudinaryUrl } from './cloudinary-assets';
 import { MESSAGE_INCLUDE, metaOf, presentMessage, visibleMessagesWhere } from './chat.presenter';
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -882,23 +884,52 @@ export class ChatService {
       );
     }
 
-    return this.prisma.message.update({
-      where: { id: messageId },
-      data: {
-        isDeleted: true,
-        content: 'Message deleted',
-        deletedAt: new Date(),
-      },
-      include: {
-        sender: {
-          select: {
-            id: true,
-            name: true,
-            avatarUrl: true,
+    // Deleting means gone: the text, the photo/voice/file and their links, translations and reactions. The row
+    // stays (replies point at it) as an empty "Message deleted".
+    const files = await this.prisma.messageAttachment.findMany({ where: { messageId }, select: { url: true } });
+    const urls = [message.mediaUrl, message.fileUrl, ...files.map((f) => f.url)].filter(Boolean) as string[];
+    const [, , , deleted] = await this.prisma.$transaction([
+      this.prisma.messageAttachment.deleteMany({ where: { messageId } }),
+      this.prisma.messageTranslation.deleteMany({ where: { messageId } }),
+      this.prisma.reaction.deleteMany({ where: { messageId } }),
+      this.prisma.message.update({
+        where: { id: messageId },
+        data: {
+          isDeleted: true,
+          content: 'Message deleted',
+          mediaUrl: null,
+          fileUrl: null,
+          metadata: Prisma.DbNull,
+          isPinned: false,
+          deletedAt: new Date(),
+        },
+        include: {
+          sender: {
+            select: {
+              id: true,
+              name: true,
+              avatarUrl: true,
+            },
           },
         },
-      },
-    });
+      }),
+    ]);
+    // The uploaded files too, unless a forwarded copy still shows them
+    void this.destroyUnusedFiles(urls);
+    return deleted;
+  }
+
+  private async destroyUnusedFiles(urls: string[]) {
+    for (const url of new Set(urls)) {
+      try {
+        const stillUsed = await this.prisma.message.count({
+          where: { OR: [{ mediaUrl: url }, { fileUrl: url }, { attachments: { some: { url } } }] },
+        });
+        if (!stillUsed) await destroyCloudinaryUrl(url);
+      } catch (error) {
+        new Logger(ChatService.name).warn(`Could not remove a deleted message's file: ${(error as Error)?.message}`);
+      }
+    }
   }
 
   async editMessage(userId: string, messageId: string, content: string) {

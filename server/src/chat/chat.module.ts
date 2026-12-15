@@ -13,11 +13,15 @@ import { LearningModule } from '../learning/learning.module';
 import { TranslateModule } from '../translate/translate.module';
 import { AuthModule } from '../auth/auth.module';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { PushModule } from '../push/push.module';
 import { ChatFeaturesController } from './chat-features.controller';
 import { ChatPrivacyService } from './chat-privacy.service';
 import { ChatFeaturesService } from './chat-features.service';
 import { LinkPreviewService } from './link-preview.service';
 import { ChatSchedulerService } from './chat-scheduler.service';
+import { DirectCallsController } from './calls/direct-calls.controller';
+import { DirectCallsService } from './calls/direct-calls.service';
+import { LiveKitService } from '../voice/livekit.service';
 
 @Module({
   imports: [
@@ -35,8 +39,10 @@ import { ChatSchedulerService } from './chat-scheduler.service';
     AuthModule,
     // Tells people when their message is corrected
     NotificationsModule,
+    // Push: a call rings on a phone or browser that is closed
+    PushModule,
   ],
-  controllers: [ChatController, ChatFeaturesController],
+  controllers: [ChatController, ChatFeaturesController, DirectCallsController],
   providers: [
     ChatService,
     // The chat namespace: one front-door gateway plus feature gateways on the
@@ -51,6 +57,9 @@ import { ChatSchedulerService } from './chat-scheduler.service';
     ChatFeaturesService,
     LinkPreviewService,
     ChatSchedulerService,
+    // Voice and video calls in private chats
+    DirectCallsService,
+    LiveKitService,
   ],
   exports: [ChatService],
 })

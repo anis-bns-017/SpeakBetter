@@ -570,28 +570,47 @@ export class FriendsService {
 
   // ============ ONLINE STATUS (Basic) ============
 
-  async getOnlineStatus(userId: string) {
-    // Simple implementation: check if user has been active in the last 5 minutes
-    const profile = await this.prisma.profile.findUnique({
-      where: { userId },
-      select: { lastActive: true },
-    });
+  /**
+   * Whether someone was active in the last 5 minutes. Hidden (always "offline", no time) when they turned off
+   * "show online status", when either of you blocked the other, or when the viewer hides their own status
+   * (the rule is mutual, as in chat).
+   */
+  async getOnlineStatus(userId: string, viewerId: string) {
+    const hidden = { online: false, lastActive: null };
+    if (userId === viewerId) {
+      const own = await this.prisma.profile.findUnique({ where: { userId }, select: { lastActive: true } });
+      return own ? { online: true, lastActive: own.lastActive } : hidden;
+    }
 
-    if (!profile) {
-      return { online: false };
+    const [profile, settings, viewerSettings, block] = await Promise.all([
+      this.prisma.profile.findUnique({ where: { userId }, select: { lastActive: true } }),
+      this.prisma.settings.findUnique({ where: { userId }, select: { showOnlineStatus: true } }),
+      this.prisma.settings.findUnique({ where: { userId: viewerId }, select: { showOnlineStatus: true } }),
+      this.prisma.block.findFirst({
+        where: {
+          OR: [
+            { blockerId: userId, blockedId: viewerId },
+            { blockerId: viewerId, blockedId: userId },
+          ],
+        },
+        select: { id: true },
+      }),
+    ]);
+
+    if (!profile || block || settings?.showOnlineStatus === false || viewerSettings?.showOnlineStatus === false) {
+      return hidden;
     }
 
     const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000);
-    const online = profile.lastActive > fiveMinutesAgo;
-
-    return { online, lastActive: profile.lastActive };
+    return { online: profile.lastActive > fiveMinutesAgo, lastActive: profile.lastActive };
   }
 
   async updateLastActive(userId: string) {
-    return this.prisma.profile.update({
+    await this.prisma.profile.update({
       where: { userId },
       data: { lastActive: new Date() },
     });
+    return { success: true };
   }
 
   // ============ HELPERS ============

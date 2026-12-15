@@ -11,7 +11,7 @@ function makePrisma(overrides: Record<string, unknown> = {}) {
     'profile', 'settings', 'streak', 'xpTransaction', 'userBadge', 'flashcard', 'reviewLog', 'voiceSavedWord', 'knownWord',
     'writingPiece', 'pronunciationAttempt', 'placementAttempt', 'vocabSizeTest', 'dailyPlan', 'challengeEntry',
     'libraryProgress', 'grammarProgress', 'vocabPackProgress', 'dictationResult', 'gameResult', 'roleplayProgress',
-    'shadowingProgress', 'message', 'follow',
+    'shadowingProgress', 'message', 'follow', 'directCall', 'exerciseAnswer',
   ];
   const prisma: Record<string, unknown> = Object.fromEntries(names.map((n) => [n, model]));
   prisma.user = {

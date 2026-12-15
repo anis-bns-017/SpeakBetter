@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { bn } from "./bn";
-import { fill, isLang, setCurrentLang, translate } from "./core";
+import { fill, isLang, loadBangla, setCurrentLang, translate } from "./core";
 
 describe("fill", () => {
   it("puts values into {placeholders}", () => {
@@ -20,7 +20,8 @@ describe("translate", () => {
     expect(translate("Settings")).toBe("Settings");
   });
 
-  it("returns Bangla when the app is in Bangla, and falls back to English for unknown text", () => {
+  it("returns Bangla when the app is in Bangla, and falls back to English for unknown text", async () => {
+    await loadBangla();
     setCurrentLang("bn");
     expect(translate("Settings")).toBe(bn["Settings"]);
     expect(translate("Some text nobody translated")).toBe("Some text nobody translated");

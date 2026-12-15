@@ -84,4 +84,34 @@ export async function clearOfflineData(): Promise<void> {
   } catch {
     /* signing out matters more */
   }
+  clearPersonalStorage();
+}
+
+/**
+ * What this person wrote, heard or scored, kept in the browser: unsent chat drafts, voice-message transcripts,
+ * the practice journal, speaking-test results, today's game guesses. On a shared computer the next person must
+ * not find them. Device preferences (theme, language, text size, microphone choices) stay.
+ */
+const PERSONAL_KEY_PREFIXES = [
+  "chat-draft:",
+  "sb.transcript.",
+  "speakbetter:journal:",
+  "sb.exam.history",
+  "sb.wordle.",
+  "sb.wordOfDay.",
+  "sb.verifyEmail.snooze.",
+];
+
+export function clearPersonalStorage(): void {
+  try {
+    const doomed: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && PERSONAL_KEY_PREFIXES.some((prefix) => key.startsWith(prefix))) doomed.push(key);
+    }
+    for (const key of doomed) localStorage.removeItem(key);
+    sessionStorage.clear();
+  } catch {
+    /* storage unavailable: nothing was kept there either */
+  }
 }

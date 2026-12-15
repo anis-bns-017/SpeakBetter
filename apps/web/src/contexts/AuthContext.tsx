@@ -12,12 +12,14 @@ import { ReconnectScreen } from "../components/common/ReconnectScreen";
 import { isSignedOutError, RETRY_DELAYS_MS } from "../lib/api/authErrors";
 import { removePushOnSignOut } from "../lib/push";
 import { clearOfflineData } from "../lib/offline";
+import { useQueryClient } from "@tanstack/react-query";
 
 
 
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({
   children,
 }) => {
+  const queryClient = useQueryClient();
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   // The server didn't answer when the app started: we don't know yet whether the person is signed in
@@ -106,6 +108,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
       // Ignore
     }
     setUser(null);
+    // Chats, profile and progress fetched for this person must not show for whoever signs in next in this tab
+    queryClient.clear();
   };
 
   // ✅ NEW — used by the Google OAuth callback page

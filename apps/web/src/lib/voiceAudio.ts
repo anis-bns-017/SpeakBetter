@@ -14,13 +14,8 @@ export const SPEECH_CAPTURE: AudioCaptureOptions = {
   channelCount: 1,
 };
 
-/** The same settings as plain browser constraints, for recording outside LiveKit */
-export const SPEECH_CONSTRAINTS: MediaTrackConstraints = {
-  echoCancellation: true,
-  noiseSuppression: true,
-  autoGainControl: true,
-  channelCount: 1,
-};
+/** The same settings as plain browser constraints (lib/speechConstraints.ts, which needs no voice library) */
+export { SPEECH_CONSTRAINTS } from "./speechConstraints";
 
 /** A LiveKit room for speech: the speech preset (mono, about 24 kbps) and silence suppression */
 export const speechRoomOptions = (overrides: Partial<RoomOptions> = {}): RoomOptions => ({

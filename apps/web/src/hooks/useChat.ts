@@ -566,6 +566,21 @@ export const useSendCommunityMessage = () => {
   });
 };
 
+/** A deleted message as the screen shows it: the words, photo, voice, file and reactions are gone at once */
+const asDeleted = (message: Message): Message => ({
+  ...message,
+  isDeleted: true,
+  content: "Message deleted",
+  type: "TEXT",
+  mediaUrl: undefined,
+  fileUrl: undefined,
+  attachments: [],
+  translations: [],
+  reactions: [],
+  metadata: undefined,
+  isPinned: false,
+});
+
 export const useDeleteMessage = () => {
   const queryClient = useQueryClient();
   return useMutation({
@@ -573,11 +588,7 @@ export const useDeleteMessage = () => {
       await chatApi.deleteMessage(messageId);
     },
     onSuccess: (_, messageId) => {
-      updateMessageInAllCaches(queryClient, messageId, (message) => ({
-        ...message,
-        isDeleted: true,
-        content: "Message deleted",
-      }));
+      updateMessageInAllCaches(queryClient, messageId, asDeleted);
       toast.success(tr("Message deleted"));
     },
     onError: (error: ApiError) => {
@@ -1164,13 +1175,7 @@ export const useChatSocket = (
             if (!old) return old;
 
             return old.map((message) =>
-              message.id === data.messageId
-                ? {
-                    ...message,
-                    isDeleted: true,
-                    content: "Message deleted",
-                  }
-                : message,
+              message.id === data.messageId ? asDeleted(message) : message,
             );
           });
         }

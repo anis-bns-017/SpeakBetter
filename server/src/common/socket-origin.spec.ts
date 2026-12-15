@@ -50,6 +50,18 @@ describe('socket origin rule', () => {
     }
   });
 
+  it("refuses localhost in production (another app on the visitor's computer)", () => {
+    const env = process.env.NODE_ENV;
+    try {
+      process.env.NODE_ENV = 'production';
+      process.env.FRONTEND_URL = 'https://app.speakbetter.example';
+      expect(isAllowedSocketOrigin('http://localhost:5173')).toBe(false);
+      expect(isAllowedSocketOrigin('https://app.speakbetter.example')).toBe(true);
+    } finally {
+      process.env.NODE_ENV = env;
+    }
+  });
+
   it('lets non-browser clients (no Origin header) in, like the REST rule', () => {
     expect(isAllowedSocketOrigin(undefined)).toBe(true);
   });

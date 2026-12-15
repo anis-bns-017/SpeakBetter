@@ -529,6 +529,57 @@ export const GRAMMAR: GrammarLesson[] = [
     ],
   },
 
+  // ---------------------------------------------------------------- B2 (more)
+  {
+    id: 'b2-relative-clauses',
+    level: 'B2',
+    title: 'Who, which, that and whose',
+    pattern: 'WORD_CHOICE',
+    summary: 'Join ideas smoothly: "My sister, who lives in London, is a nurse."',
+    intro: 'Relative clauses add information about a person or thing without starting a new sentence. The right word, and whether you need commas, depends on whether the information is essential.',
+    rules: [
+      {
+        title: 'Choose the word',
+        body: 'Use who for people, which for things, and whose for possession. In clauses without commas, that can replace who or which.',
+        examples: ['The woman who lives next door is a nurse.', 'The phone which (that) I bought is broken.', "That's the student whose essay won."],
+      },
+      {
+        title: 'With or without commas',
+        body: 'No commas when the clause tells us which one we mean. Commas when it only adds extra information. Never use that after a comma.',
+        examples: ['The students who passed got a certificate. (only those students)', 'My brother, who is a doctor, lives in Sylhet. (I have one brother)'],
+      },
+      {
+        title: 'Leaving the word out',
+        body: 'In a clause without commas, you can leave out who, which or that when it is the object of the verb.',
+        examples: ['The book (that) I borrowed was great.', 'The people (who) we met were friendly.'],
+      },
+    ],
+    mistakes: [
+      { wrong: 'My brother, that lives in Sylhet, is a doctor.', right: 'My brother, who lives in Sylhet, is a doctor.', why: 'After a comma, use who or which, not that.' },
+      { wrong: 'The man which called you is here.', right: 'The man who called you is here.', why: 'Use who for people.' },
+      { wrong: 'The film that I watched it was long.', right: 'The film that I watched was long.', why: 'Do not repeat the object (it) inside the clause.' },
+    ],
+    exercises: [
+      { id: 'q1', kind: 'blank', prompt: 'The woman ___ lives next door is a nurse.', options: ['who', 'which', 'whose', 'what'], explanation: 'Who is for people.' },
+      { id: 'q2', kind: 'blank', prompt: "That's the student ___ essay won the prize.", options: ['whose', 'who', 'which', "who's"], explanation: 'Whose shows possession: the student\'s essay.' },
+      {
+        id: 'q3',
+        kind: 'correct',
+        prompt: 'Which sentence is correct?',
+        options: [
+          'My sister, who lives in London, is a teacher.',
+          'My sister, that lives in London, is a teacher.',
+          'My sister who, lives in London, is a teacher.',
+          'My sister, which lives in London, is a teacher.',
+        ],
+        explanation: 'Extra information about a person: commas and who.',
+      },
+      { id: 'q4', kind: 'blank', prompt: 'Dhaka, ___ is the capital of Bangladesh, is very crowded.', options: ['which', 'that', 'who', 'what'], explanation: 'Extra information about a thing, after a comma: which.' },
+      { id: 'q5', kind: 'order', prompt: 'Put the words in order.', words: ['The', 'book', 'I', 'borrowed', 'was', 'really', 'interesting.'], explanation: 'The object pronoun (that) can be left out: the book I borrowed.' },
+      { id: 'q6', kind: 'type', prompt: 'The film ___ we watched last night was brilliant.', answers: ['that', 'which'], explanation: 'A thing in a clause without commas: that or which.' },
+    ],
+  },
+
   // ---------------------------------------------------------------- C1
   {
     id: 'c1-inversion',
@@ -572,6 +623,209 @@ export const GRAMMAR: GrammarLesson[] = [
       },
       { id: 'q5', kind: 'order', prompt: 'Put the words in order.', words: ['Hardly', 'had', 'we', 'sat', 'down', 'when', 'the', 'phone', 'rang.'], explanation: 'Hardly had + subject + participle, when + past simple.' },
       { id: 'q6', kind: 'type', prompt: 'Seldom ___ she complain about her work.', answers: ['does'], explanation: 'Seldom + does + subject + plain verb.' },
+    ],
+  },
+
+  // ---------------------------------------------------------------- C1 (more)
+  {
+    id: 'c1-cleft-sentences',
+    level: 'C1',
+    title: 'Cleft sentences for focus',
+    pattern: 'WORD_ORDER',
+    summary: 'Point at what matters: "What I need is a holiday." "It was Rina who called."',
+    intro: 'A cleft sentence splits one idea into two parts so the listener notices the important part. It is common in speech when you correct someone or stress a point.',
+    rules: [
+      {
+        title: 'It + be + the focus + who / that',
+        body: 'Put the part you want to stress after It is / It was, then continue with who (people) or that.',
+        examples: ['It was my sister who found the keys.', "It's the price that worries me, not the size."],
+      },
+      {
+        title: 'What + clause + be',
+        body: 'Start with What + subject + verb, then be, then the thing you are stressing.',
+        examples: ['What I need is a holiday.', 'What surprised me was his answer.'],
+      },
+      {
+        title: 'All, the thing, the reason',
+        body: 'The same pattern works with All, The thing (that), The reason (why) and The person (who).',
+        examples: ['All I want is some sleep.', 'The reason I called is to say sorry.'],
+      },
+      {
+        title: 'It wasn\'t until ... that',
+        body: 'Use it to say when something finally happened.',
+        examples: ["It wasn't until I moved abroad that I missed home."],
+      },
+    ],
+    mistakes: [
+      { wrong: 'It was my sister that she found the keys.', right: 'It was my sister who found the keys.', why: 'Do not repeat the subject (she) after who / that.' },
+      { wrong: 'What I need it is a holiday.', right: 'What I need is a holiday.', why: 'What ... is: there is no extra it.' },
+      { wrong: 'The thing what annoys me is the noise.', right: 'The thing that annoys me is the noise.', why: 'After the thing, use that, not what.' },
+    ],
+    exercises: [
+      { id: 'q1', kind: 'blank', prompt: 'It was Rahim ___ broke the window, not me.', options: ['who', 'what', 'which', 'whom'], explanation: 'It was + person + who.' },
+      { id: 'q2', kind: 'blank', prompt: "___ I really need is a good night's sleep.", options: ['What', 'That', 'Which', 'It'], explanation: 'What + I need + is ...' },
+      {
+        id: 'q3',
+        kind: 'correct',
+        prompt: 'Which sentence is correct?',
+        options: [
+          'What surprised me was how calm she stayed.',
+          'What surprised me it was how calm she stayed.',
+          'That surprised me was how calm she stayed.',
+          'What did surprise me was how calm did she stay.',
+        ],
+        explanation: 'What + verb + was + the focus, with normal word order after how.',
+      },
+      { id: 'q4', kind: 'blank', prompt: 'It ___ until I moved abroad that I appreciated my family.', options: ["wasn't", "isn't", "didn't", "hadn't"], explanation: "It wasn't until ... that: when something finally happened." },
+      { id: 'q5', kind: 'order', prompt: 'Put the words in order.', words: ['All', 'I', 'want', 'is', 'a', 'cup', 'of', 'tea.'], explanation: 'All + I want + is + the focus.' },
+      { id: 'q6', kind: 'type', prompt: "It's the noise ___ bothers me most, not the heat.", answers: ['that', 'which'], explanation: 'It is + the thing + that.' },
+    ],
+  },
+  {
+    id: 'c1-mixed-conditionals',
+    level: 'C1',
+    title: 'Mixed conditionals',
+    pattern: 'TENSE',
+    summary: 'Link past and present: "If I had taken that job, I would be living in Canada now."',
+    intro: 'Sometimes a past event changes the present, or a present fact explains the past. Mixed conditionals join the two halves of different conditionals to say exactly that.',
+    rules: [
+      {
+        title: 'Past condition, present result',
+        body: 'If + had + past participle, then would + plain verb (often with now or today).',
+        examples: ['If I had taken the job, I would be living in Canada now.', "If she had studied medicine, she would be a doctor today."],
+      },
+      {
+        title: 'Present condition, past result',
+        body: 'If + past simple (a general fact about now), then would have + past participle.',
+        examples: ["If I were more patient, I wouldn't have shouted at him.", 'If he spoke English, he could have helped us yesterday.'],
+      },
+      {
+        title: 'Never would in the if part',
+        body: 'Would, could and might go in the result part only.',
+        examples: ['If I had known (not: If I would have known), I would be there now.'],
+      },
+    ],
+    mistakes: [
+      { wrong: 'If I had studied medicine, I would have been a doctor now.', right: 'If I had studied medicine, I would be a doctor now.', why: 'A result now uses would + plain verb.' },
+      { wrong: "If she wasn't so shy, she would speak at the meeting yesterday.", right: "If she wasn't so shy, she would have spoken at the meeting yesterday.", why: 'A past result uses would have + participle.' },
+      { wrong: 'If I would have known, I would be there.', right: 'If I had known, I would be there.', why: 'No would in the if part.' },
+    ],
+    exercises: [
+      { id: 'q1', kind: 'blank', prompt: 'If I had saved more money, I ___ in a bigger flat now.', options: ['would live', 'would have lived', 'will live', 'lived'], explanation: 'Past condition, present result: would + plain verb.' },
+      { id: 'q2', kind: 'blank', prompt: 'If I ___ French, I could have helped the tourists yesterday.', options: ['spoke', 'speak', 'would speak', 'will speak'], explanation: 'A fact about now (I do not speak French) explains the past: past simple.' },
+      {
+        id: 'q3',
+        kind: 'correct',
+        prompt: 'Which sentence is correct?',
+        options: [
+          "If I had gone to bed earlier, I wouldn't be so tired now.",
+          "If I would have gone to bed earlier, I wouldn't be so tired now.",
+          "If I had gone to bed earlier, I won't be so tired now.",
+          "If I go to bed earlier, I wouldn't have been so tired now.",
+        ],
+        explanation: 'If + had gone (past), would not be (now).',
+      },
+      { id: 'q4', kind: 'blank', prompt: "If we hadn't missed the flight, we ___ on the beach right now.", options: ['would be lying', 'would have lain', 'will be lying', 'are lying'], explanation: 'A result happening now: would be + -ing.' },
+      { id: 'q5', kind: 'order', prompt: 'Put the words in order.', words: ['If', 'I', 'had', 'learned', 'to', 'drive,', 'I', "wouldn't", 'need', 'a', 'taxi', 'now.'], explanation: 'If + had + participle, would + plain verb + now.' },
+      { id: 'q6', kind: 'type', prompt: 'If she ___ (not / be) so busy these days, she would have come to the party last night.', answers: ["weren't", "wasn't", 'were not', 'was not'], explanation: 'A fact about now in the if part: past simple (were / was not).' },
+    ],
+  },
+  {
+    id: 'c1-reporting-passive',
+    level: 'C1',
+    title: 'It is said that... / He is said to...',
+    pattern: 'TENSE',
+    summary: 'Report what people believe without saying who: "She is thought to have left."',
+    intro: 'News, reports and academic English often report opinions and rumours without naming who said them. Two patterns do this, with verbs like say, believe, think, report, know and expect.',
+    rules: [
+      {
+        title: 'It + passive + that',
+        body: 'It is said / believed / reported that + a full sentence.',
+        examples: ['It is believed that the painting is a fake.', 'It was reported that two people were injured.'],
+      },
+      {
+        title: 'Person or thing + passive + to + verb',
+        body: 'Start with the subject, then is said / thought / known + to + plain verb for the present.',
+        examples: ['He is said to be very rich.', 'The company is expected to grow.'],
+      },
+      {
+        title: 'To have + participle for the past',
+        body: 'When the thing believed happened earlier, use to have + past participle.',
+        examples: ['She is thought to have left the country.', 'The thieves are believed to have escaped by car.'],
+      },
+    ],
+    mistakes: [
+      { wrong: 'He is said that he is rich.', right: 'He is said to be rich.', why: 'With a person as the subject, use to + verb.' },
+      { wrong: 'It is said that he to be rich.', right: 'It is said that he is rich.', why: 'After it ... that, use a full sentence.' },
+      { wrong: 'She is believed to leave yesterday.', right: 'She is believed to have left yesterday.', why: 'For the past, use to have + participle.' },
+    ],
+    exercises: [
+      { id: 'q1', kind: 'blank', prompt: 'It ___ that the company will close next year.', options: ['is rumoured', 'rumours', 'is rumouring', 'has rumoured'], explanation: 'It + is + past participle + that.' },
+      { id: 'q2', kind: 'blank', prompt: 'The minister is said ___ the country last night.', options: ['to have left', 'to leave', 'that he left', 'leaving'], explanation: 'A past event: to have + participle.' },
+      {
+        id: 'q3',
+        kind: 'correct',
+        prompt: 'Which sentence is correct?',
+        options: [
+          'The painting is believed to be worth millions.',
+          'The painting is believed that it is worth millions.',
+          'It is believed the painting to be worth millions.',
+          'The painting believes to be worth millions.',
+        ],
+        explanation: 'Thing + is believed + to be.',
+      },
+      { id: 'q4', kind: 'blank', prompt: 'Over 100 people ___ to have been injured in the storm.', options: ['are reported', 'reported', 'are reporting', 'report'], explanation: 'People + are reported + to have been.' },
+      { id: 'q5', kind: 'order', prompt: 'Put the words in order.', words: ['He', 'is', 'thought', 'to', 'be', 'the', 'best', 'player', 'in', 'the', 'team.'], explanation: 'Person + is thought + to be.' },
+      { id: 'q6', kind: 'type', prompt: 'She is known ___ (speak) six languages.', answers: ['to speak'], explanation: 'Is known + to + plain verb.' },
+    ],
+  },
+  {
+    id: 'c1-wishes-regrets',
+    level: 'C1',
+    title: "Wish, if only, I'd rather, it's time",
+    pattern: 'TENSE',
+    summary: 'Talk about regrets and wishes: "I wish I hadn\'t said that."',
+    intro: 'After wish, if only, I\'d rather and it\'s time, English moves the verb one step into the past. The past form shows that the situation is not real.',
+    rules: [
+      {
+        title: 'Wishes about now: past simple',
+        body: 'Wish / if only + past simple for something you would like to be different now. Were is common for all persons.',
+        examples: ['I wish I had more time.', 'If only I were taller.'],
+      },
+      {
+        title: 'Regrets about the past: past perfect',
+        body: 'Wish / if only + had + past participle for something you regret.',
+        examples: ["I wish I hadn't said that.", 'If only we had left earlier.'],
+      },
+      {
+        title: 'Complaints: wish + would',
+        body: 'Wish + someone + would for behaviour that annoys you and that you want to change.',
+        examples: ['I wish you would stop interrupting.', "I wish it would stop raining."],
+      },
+      {
+        title: "I'd rather and it's time + past",
+        body: "I'd rather + someone + past simple, and It's (high) time + someone + past simple.",
+        examples: ["I'd rather you didn't smoke here.", "It's time we went home."],
+      },
+    ],
+    mistakes: [
+      { wrong: 'I wish I have a car.', right: 'I wish I had a car.', why: 'A wish about now uses the past simple.' },
+      { wrong: "I wish I didn't eat so much last night.", right: "I wish I hadn't eaten so much last night.", why: 'A regret about the past uses the past perfect.' },
+      { wrong: "It's time we go.", right: "It's time we went.", why: "After it's time + subject, use the past simple." },
+    ],
+    exercises: [
+      { id: 'q1', kind: 'blank', prompt: 'I wish I ___ more time to study.', options: ['had', 'have', 'would have', 'will have'], explanation: 'A wish about now: past simple.' },
+      { id: 'q2', kind: 'blank', prompt: 'I wish I ___ that to her yesterday. It was unkind.', options: ["hadn't said", "didn't say", "wouldn't say", "haven't said"], explanation: 'A regret about yesterday: past perfect.' },
+      { id: 'q3', kind: 'blank', prompt: 'I wish you ___ leaving your clothes on the floor!', options: ['would stop', 'stopped', 'had stopped', 'stop'], explanation: 'An annoying habit: wish + would.' },
+      {
+        id: 'q4',
+        kind: 'correct',
+        prompt: 'Which sentence is correct?',
+        options: ["It's time we went home.", "It's time we go home.", "It's time we have gone home.", "It's time we would go home."],
+        explanation: "It's time + subject + past simple.",
+      },
+      { id: 'q5', kind: 'order', prompt: 'Put the words in order.', words: ["I'd", 'rather', 'you', "didn't", 'tell', 'anyone.'], explanation: "I'd rather + you + past simple." },
+      { id: 'q6', kind: 'type', prompt: 'If only I ___ (be) taller, I could reach the top shelf.', answers: ['were', 'was'], explanation: 'A wish about now: were (or was in everyday speech).' },
     ],
   },
 ];

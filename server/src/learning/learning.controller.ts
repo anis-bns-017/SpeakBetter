@@ -67,8 +67,19 @@ export class LearningController {
 
   // ============ EXERCISES ============
   @Get('exercises')
-  getExercises(@Request() req, @Query('level') level?: string, @Query('skill') skill?: string) {
-    return this.exercises.session(req.user.id, { level, skill });
+  getExercises(
+    @Request() req,
+    @Query('level') level?: string,
+    @Query('skill') skill?: string,
+    @Query('mode') mode?: string,
+    @Query('topic') topic?: string,
+  ) {
+    return this.exercises.session(req.user.id, { level, skill, mode, topic });
+  }
+
+  @Get('exercises/stats')
+  exerciseStats(@Request() req) {
+    return this.exercises.stats(req.user.id);
   }
 
   @Post('exercises/check')
@@ -79,7 +90,8 @@ export class LearningController {
   @Post('exercises/finish')
   finishExercises(
     @Request() req,
-    @Body() body: { level?: string; skill?: string; day?: string; round?: number; answers?: Record<string, unknown> },
+    @Body()
+    body: { level?: string; skill?: string; mode?: string; topic?: string; day?: string; round?: number; answers?: Record<string, unknown> },
   ) {
     return this.exercises.finish(req.user.id, body);
   }

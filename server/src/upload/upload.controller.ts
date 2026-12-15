@@ -27,6 +27,9 @@ const acceptOnly =
     cb(null, true);
   };
 
+/** Pictures only: an SVG is a document that can carry scripts, so it is refused */
+const isRasterImage = (mimetype: string) => mimetype.startsWith('image/') && !mimetype.includes('svg');
+
 const DOCUMENT_TYPES = [
   'application/pdf',
   'application/msword',
@@ -98,7 +101,7 @@ export class UploadController {
     const preset: string = this.configService.get(presetEnv) || defaultPreset;
     const dataUri = `data:${file.mimetype};base64,${file.buffer.toString('base64')}`;
     this.logger.log(
-      `📥 Uploading ${file.originalname || 'file'} (${file.size} bytes, ${file.mimetype}) → Cloudinary folder "${options.folder}", preset "${preset}"`,
+      `📥 Uploading ${file.size} bytes (${file.mimetype}) → Cloudinary folder "${options.folder}", preset "${preset}"`,
     );
 
     try {
@@ -133,7 +136,7 @@ export class UploadController {
   @UseInterceptors(
     FileInterceptor('file', {
       limits: { fileSize: 20 * 1024 * 1024 }, // 20MB
-      fileFilter: acceptOnly('image files', (m) => m.startsWith('image/')),
+      fileFilter: acceptOnly('image files', (m, name) => isRasterImage(m) && !/\.svgz?$/i.test(name)),
     }),
   )
   async uploadImage(@UploadedFile() file: Express.Multer.File) {
@@ -144,7 +147,7 @@ export class UploadController {
       folder: 'lingoverse_chat_images',
     });
 
-    this.logger.log(`✅ Image uploaded: ${result.secure_url}`);
+    this.logger.log(`✅ Image uploaded (${result.bytes} bytes)`);
     return {
       success: true,
       url: result.secure_url,
@@ -179,7 +182,7 @@ export class UploadController {
       unique_filename: true,
     });
 
-    this.logger.log(`✅ Audio uploaded: ${result.secure_url}`);
+    this.logger.log(`✅ Audio uploaded (${result.bytes} bytes)`);
     return {
       success: true,
       url: result.secure_url,
@@ -208,7 +211,7 @@ export class UploadController {
       folder: 'lingoverse_chat_videos',
     });
 
-    this.logger.log(`✅ Video uploaded: ${result.secure_url}`);
+    this.logger.log(`✅ Video uploaded (${result.bytes} bytes)`);
     return {
       success: true,
       url: result.secure_url,
@@ -242,7 +245,7 @@ export class UploadController {
       unique_filename: true,
     });
 
-    this.logger.log(`✅ File uploaded: ${result.secure_url}`);
+    this.logger.log(`✅ File uploaded (${result.bytes} bytes)`);
     return {
       success: true,
       url: result.secure_url,
@@ -261,7 +264,7 @@ export class UploadController {
   @UseInterceptors(
     FileInterceptor('file', {
       limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
-      fileFilter: acceptOnly('image files', (m) => m.startsWith('image/')),
+      fileFilter: acceptOnly('image files', (m, name) => isRasterImage(m) && !/\.svgz?$/i.test(name)),
     }),
   )
   async uploadAvatar(@UploadedFile() file: Express.Multer.File) {
@@ -274,7 +277,7 @@ export class UploadController {
       transformation: [{ width: 400, height: 400, crop: 'thumb', gravity: 'face' }],
     });
 
-    this.logger.log(`✅ Avatar uploaded: ${result.secure_url}`);
+    this.logger.log(`✅ Avatar uploaded (${result.bytes} bytes)`);
     return {
       success: true,
       url: result.secure_url,

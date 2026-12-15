@@ -26,6 +26,13 @@ export function parseSender(from: string): { name?: string; email: string } {
   return match ? { name: match[1] || undefined, email: match[2].trim() } : { email: from.trim() };
 }
 
+/** "an***@gmail.com": enough to tell addresses apart in a log without writing someone's address into it */
+export function maskEmail(email: string): string {
+  const [name, domain] = email.split('@');
+  if (!domain) return '***';
+  return `${name.slice(0, 2)}***@${domain}`;
+}
+
 @Injectable()
 export class MailService {
   private readonly logger = new Logger(MailService.name);
@@ -52,10 +59,10 @@ export class MailService {
         this.logger.warn(`No email service set (RESEND_API_KEY or BREVO_API_KEY). Email to ${message.to}: "${message.subject}"\n${message.text}`);
         return true;
       }
-      this.logger.error(`Email not sent to ${message.to}: no email service is set up (RESEND_API_KEY or BREVO_API_KEY)`);
+      this.logger.error(`Email not sent to ${maskEmail(message.to)}: no email service is set up (RESEND_API_KEY or BREVO_API_KEY)`);
       return false;
     } catch (error) {
-      this.logger.error(`Email to ${message.to} failed (${provider}): ${(error as Error)?.message}`);
+      this.logger.error(`Email to ${maskEmail(message.to)} failed (${provider}): ${(error as Error)?.message}`);
       return false;
     }
   }

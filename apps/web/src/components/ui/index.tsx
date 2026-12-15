@@ -162,7 +162,7 @@ export const PageHeader: React.FC<{
       <div className="min-w-0 max-w-3xl flex-1">
         <p className={cx("t-eyebrow inline-flex items-center gap-2", e.text)}>
           <Icon className="h-4 w-4" aria-hidden />
-          {tr(eyebrow) ?? tr(e.label)}
+          {eyebrow ? tr(eyebrow) : tr(e.label)}
         </p>
         <h1 className="mt-2.5 text-[34px] leading-[1.04] text-slate-900 sm:text-[46px] dark:text-white">{title}</h1>
         {subtitle && <p className="mt-3 max-w-2xl text-[15px] leading-relaxed text-slate-600 dark:text-slate-400">{subtitle}</p>}

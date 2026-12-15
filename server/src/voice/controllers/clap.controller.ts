@@ -10,12 +10,16 @@ import {
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { ClapService } from '../services/clap.service';
+import { VoiceService } from '../voice.service';
 
 @ApiTags('voice-claps')
 @Controller('voice/claps')
 @UseGuards(JwtAuthGuard)
 export class ClapController {
-  constructor(private clapService: ClapService) {}
+  constructor(
+    private clapService: ClapService,
+    private voiceService: VoiceService,
+  ) {}
 
   @Post(':roomId')
   @ApiOperation({ summary: 'Add a clap to a room' })
@@ -32,7 +36,8 @@ export class ClapController {
   @Get(':roomId/stats')
   @ApiOperation({ summary: 'Get room clap statistics' })
   @ApiResponse({ status: 200, description: 'Clap stats retrieved' })
-  async getRoomClaps(@Param('roomId') roomId: string) {
+  async getRoomClaps(@Param('roomId') roomId: string, @Req() req: any) {
+    await this.voiceService.assertRoomAccessById(roomId, req.user.id);
     return this.clapService.getRoomClaps(roomId);
   }
 }

@@ -84,6 +84,11 @@ export class NotificationsService {
     this.emit = emit;
   }
 
+  /** A live event (not saved in the bell) to every open tab of `userId`, such as a call ringing */
+  send(userId: string, event: string, payload: unknown) {
+    this.emit?.(userId, event, payload);
+  }
+
   /** Sends one notification to each of `userIds` who has not switched it off. Returns how many went out. */
   async notify(userIds: Iterable<string>, input: NotifyInput): Promise<number> {
     try {

@@ -75,6 +75,8 @@ import { format, isToday, isYesterday, formatDistanceToNowStrict } from "date-fn
 import { motion, AnimatePresence, LayoutGroup } from "framer-motion";
 import { WordLookup, readSelection, type WordSelection } from "./WordLookup";
 import { tr, msg } from "../../i18n/core";
+import { useDirectCall } from "../calls/DirectCallProvider";
+import { CallHistoryLine, type CallHistory } from "../calls/CallHistoryLine";
 import { API_URL } from "../../lib/api/serverUrl";
 
 /** Openers for an empty conversation — friendly, easy, good English practice */
@@ -227,6 +229,13 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       : null;
   const isOnline = otherUser ? onlineUsers.has(otherUser.id) : false;
   const isGroup = !isCommunity && chat?.type !== "PRIVATE";
+
+  // Voice and video calls with the other person of a private chat
+  const calls = useDirectCall();
+  const startCall = (kind: "AUDIO" | "VIDEO") => {
+    if (!calls || !chatId || !otherUser) return;
+    void calls.startCall(chatId, kind, { id: otherUser.id, name: otherUser.name || tr("Someone"), avatarUrl: otherUser.avatarUrl ?? null });
+  };
 
   /** "Last seen 5 minutes ago" from the partner's profile (updated when they disconnect) */
   const lastSeenText = useMemo(() => {
@@ -994,7 +1003,10 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 whileHover={{ scale: 1.05 }}
                 whileTap={{ scale: 0.95 }}
                 type="button"
-                className="hidden rounded-full p-2.5 text-slate-500 transition-colors hover:bg-slate-100/80 sm:inline-flex"
+                onClick={() => startCall("AUDIO")}
+                aria-label={tr("Voice call")}
+                title={tr("Voice call")}
+                className="inline-flex rounded-full p-2.5 text-slate-500 transition-colors hover:bg-slate-100/80"
               >
                 <Phone className="h-5 w-5" />
               </motion.button>
@@ -1002,7 +1014,10 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 whileHover={{ scale: 1.05 }}
                 whileTap={{ scale: 0.95 }}
                 type="button"
-                className="hidden rounded-full p-2.5 text-slate-500 transition-colors hover:bg-slate-100/80 sm:inline-flex"
+                onClick={() => startCall("VIDEO")}
+                aria-label={tr("Video call")}
+                title={tr("Video call")}
+                className="inline-flex rounded-full p-2.5 text-slate-500 transition-colors hover:bg-slate-100/80"
               >
                 <Video className="h-5 w-5" />
               </motion.button>
@@ -1130,6 +1145,26 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 searchResults[searchIndex]?.id === msg.id && !!searchQuery;
 
               // Chat events (e.g. disappearing messages turned on) are centred notices
+              if (msg.type === "SYSTEM" && msg.metadata?.call) {
+                return (
+                  <div key={msg.id} data-message-id={msg.id}>
+                    {showDate && (
+                      <div className="my-4 flex justify-center">
+                        <span className="rounded-full bg-white/80 px-4 py-1.5 text-[11px] font-medium text-slate-500 shadow-sm ring-1 ring-black/5 backdrop-blur-sm">
+                          {formatDateLabel(new Date(msg.createdAt))}
+                        </span>
+                      </div>
+                    )}
+                    <CallHistoryLine
+                      call={msg.metadata.call as CallHistory}
+                      at={msg.createdAt}
+                      myId={user?.id ?? ""}
+                      onCallBack={otherUser ? (kind) => startCall(kind) : undefined}
+                    />
+                  </div>
+                );
+              }
+
               if (msg.type === "SYSTEM") {
                 return (
                   <div key={msg.id} data-message-id={msg.id}>
