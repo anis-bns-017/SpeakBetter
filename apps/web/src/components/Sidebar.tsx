@@ -28,6 +28,10 @@ import {
   TrendingUp,
   User,
   Settings,
+  ChevronDown,
+  ChevronsUpDown,
+  PanelLeftClose,
+  PanelLeftOpen,
   ChevronLeft,
   ChevronRight,
   Flame,
@@ -67,7 +71,7 @@ import { useAuth } from "../contexts/useAuth";
 import { useT } from "../i18n";
 import { useSidebar } from "../contexts/SidebarContext";
 import { SIDEBAR_WIDTH, MOBILE_TAB_BAR_HEIGHT } from "../lib/navLayout";
-import { LogoMark, SpeakBetterLogo } from "./common/SpeakBetterLogo";
+import { LogoMark } from "./common/SpeakBetterLogo";
 import { NotificationBell } from "./notifications/NotificationBell";
 import { useProgress } from "../hooks/useLearning";
 import { useLiveRoomsCount, useTrendingRooms } from "../hooks/useDiscovery";
@@ -142,37 +146,26 @@ const NAV_SECTIONS: NavSection[] = [
   },
 ];
 
-/** Each section has its own colour: the active item's icon tile, the hover tint and the dot by the title */
+/** Section markers and mobile icon tiles */
 interface Accent {
   tile: string;
-  glow: string;
-  hover: string;
   dot: string;
 }
 
 const ACCENTS: Record<string, Accent> = {
   Home: {
     tile: "bg-indigo-600 dark:bg-indigo-500",
-    glow: "",
-    hover: "group-hover:text-indigo-500 dark:group-hover:text-indigo-300",
     dot: "bg-indigo-500",
   },
   Speak: {
     tile: "bg-rose-600 dark:bg-rose-500",
-    glow: "",
-    hover: "group-hover:text-rose-500 dark:group-hover:text-rose-300",
     dot: "bg-rose-500",
   },
   Learn: {
     tile: "bg-emerald-600 dark:bg-emerald-500",
-    glow: "",
-    hover: "group-hover:text-emerald-600 dark:group-hover:text-emerald-300",
     dot: "bg-emerald-500",
   },
 };
-
-/** The menu slides in item by item once per page load, not on every navigation */
-let introPlayed = false;
 
 const ACCOUNT_ITEMS: NavItem[] = [
   { label: msg("Profile"), to: "/profile", icon: User, keywords: "me account" },
@@ -234,7 +227,7 @@ function useSidebarData(userId?: string) {
     freezes,
     practicedToday,
     level: getXpLevel(xp),
-    levelProgress: getLevelProgress(xp),
+    levelProgress: xp >= getNextLevelXp(xp) ? 100 : getLevelProgress(xp),
     xpToNext: Math.max(0, getNextLevelXp(xp) - xp),
     liveCount: Math.max(liveCount, liveRooms.length),
     liveRooms,
@@ -260,7 +253,7 @@ const Avatar: React.FC<{ name?: string; src?: string; size?: number; className?:
   const initial = (name || "U").trim().charAt(0).toUpperCase() || "U";
   return (
     <div
-      className={`relative shrink-0 rounded-full overflow-hidden flex items-center justify-center font-bold text-white bg-gradient-to-br from-indigo-500 to-violet-600 ${className ?? ""}`}
+      className={`relative shrink-0 rounded-full overflow-hidden flex items-center justify-center font-bold text-white bg-indigo-600 ${className ?? ""}`}
       style={{ width: size, height: size, fontSize: Math.max(11, size / 2.6) }}
       aria-hidden
     >
@@ -278,17 +271,9 @@ const LevelRing: React.FC<{ progress: number; level: number; children: React.Rea
   const stroke = 3;
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
-  const gradientId = `level-ring-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   return (
     <div className="relative shrink-0" style={{ width: size, height: size }}>
       <svg width={size} height={size} className="absolute inset-0 -rotate-90" aria-hidden>
-        <defs>
-          <linearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#6366f1" />
-            <stop offset="55%" stopColor="#a855f7" />
-            <stop offset="100%" stopColor="#ec4899" />
-          </linearGradient>
-        </defs>
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={stroke} className="stroke-slate-200 dark:stroke-white/10" />
         <circle
           cx={size / 2}
@@ -299,8 +284,7 @@ const LevelRing: React.FC<{ progress: number; level: number; children: React.Rea
           strokeLinecap="round"
           strokeDasharray={c}
           strokeDashoffset={c * (1 - progress / 100)}
-          stroke={`url(#${gradientId})`}
-          className="transition-[stroke-dashoffset] duration-700"
+          stroke="currentColor" className="text-indigo-500 dark:text-indigo-400 transition-[stroke-dashoffset] duration-700"
         />
       </svg>
       <div className="absolute inset-[5px] flex">{children}</div>
@@ -317,12 +301,12 @@ const Badge: React.FC<{ count?: number; live?: boolean; compact?: boolean }> = (
   if (live) {
     return compact ? (
       <span className="absolute top-1 right-1 w-2.5 h-2.5 rounded-full bg-rose-500 ring-2 ring-slate-50 dark:ring-shell">
-        <span className="absolute inset-0 rounded-full bg-rose-500 animate-ping opacity-60" />
+        <span className="absolute inset-0 rounded-full bg-rose-500 motion-safe:animate-ping opacity-60" />
       </span>
     ) : (
-      <span className="relative ml-auto flex items-center gap-1 h-5 px-1.5 rounded-full bg-rose-500/10 text-rose-600 dark:text-rose-400 text-[10px] font-bold tabular-nums">
+      <span className="relative ml-auto flex shrink-0 items-center gap-1 h-5 px-2 rounded-full bg-rose-500/10 text-rose-700 dark:text-rose-300 text-[11px] font-bold tabular-nums">
         <span className="relative w-1.5 h-1.5 rounded-full bg-rose-500">
-          <span className="absolute inset-0 rounded-full bg-rose-500 animate-ping opacity-70" />
+          <span className="absolute inset-0 rounded-full bg-rose-500 motion-safe:animate-ping opacity-70" />
         </span>
         {tr(text)} {" "}{tr("live")}</span>
     );
@@ -337,20 +321,24 @@ const Badge: React.FC<{ count?: number; live?: boolean; compact?: boolean }> = (
       initial={{ scale: 0.4, opacity: 0 }}
       animate={{ scale: 1, opacity: 1 }}
       transition={{ type: "spring", stiffness: 600, damping: 16 }}
-      className="relative ml-auto min-w-[20px] h-5 px-1.5 rounded-full bg-gradient-to-br from-rose-500 to-pink-500 text-white text-[10px] font-bold tabular-nums flex items-center justify-center shadow-md shadow-rose-500/15"
+      className="relative ml-auto min-w-[20px] h-5 px-1.5 rounded-full bg-indigo-600 text-white text-[10px] font-bold tabular-nums flex items-center justify-center"
     >
       {tr(text)}
     </motion.span>
   );
 };
 
-/** Three bars that bounce like a voice meter */
-const Equalizer: React.FC = () => (
-  <span aria-hidden className="flex items-end gap-[2px] h-3">
-    {[0, 0.3, 0.6].map((delay) => (
-      <span key={delay} className="sb-eq w-[2px] h-full rounded-full bg-white/85 dark:bg-white/85 origin-bottom" style={{ animationDelay: `-${delay}s` }} />
+/** A pair of fine waveforms at the edges of the speaking button. */
+const VoiceWave = () => (
+  <svg aria-hidden="true" className="absolute inset-0 h-full w-full pointer-events-none" viewBox="0 0 240 44" preserveAspectRatio="none">
+    {[0, 1].map((side) => (
+      <g key={side} transform={side ? "translate(240 44) scale(-0.75 -1)" : "scale(0.75 1)"} fill="none" stroke="currentColor" strokeWidth="0.85">
+        {Array.from({ length: 9 }, (_, i) => (
+          <path key={i} opacity={0.12 + i * 0.023} d={`M-4 ${5 + i * 4} C15 ${54 - i * 3}, 25 ${i * 2 - 4}, 39 22 S55 30, 62 22`} />
+        ))}
+      </g>
     ))}
-  </span>
+  </svg>
 );
 
 const Tooltip: React.FC<{ label: string; hint?: string }> = ({ label, hint }) => (
@@ -373,86 +361,78 @@ const Kbd: React.FC<{ children: React.ReactNode; className?: string }> = ({ chil
 // Desktop nav item
 // ============================================================
 
-/**
- * One nav item. Two shared highlights glide between items: a raised pill under the current page and a
- * soft one under the pointer. The current page's icon sits in a tile of its section's colour.
- */
 const SidebarLink: React.FC<{
   item: NavItem;
   collapsed: boolean;
   active: boolean;
   badge: { count?: number; live?: boolean };
-  accent: Accent;
-  hovered: boolean;
-  onHover: (to: string) => void;
-  intro: boolean;
-  index: number;
-}> = ({ item, collapsed, active, badge, accent, hovered, onHover, intro, index }) => {
+}> = ({ item, collapsed, active, badge }) => {
   const { t } = useT();
   const Icon = item.icon;
+  const label = t(item.label);
+  const hint = badge.count ? (badge.live ? t("{n} live", { n: badge.count }) : t("{n} unread", { n: badge.count })) : "";
   return (
-    <motion.div
-      initial={intro ? { opacity: 0, x: -14 } : false}
-      animate={{ opacity: 1, x: 0 }}
-      transition={{ delay: 0.12 + index * 0.028, type: "spring", stiffness: 420, damping: 32 }}
+    <NavLink
+      to={item.to}
+      aria-label={collapsed ? [label, hint].filter(Boolean).join(", ") : undefined}
+      title={collapsed ? [label, hint].filter(Boolean).join(", ") : undefined}
+      data-current={active || undefined}
+      className={`group relative flex h-10 items-center rounded-xl text-sm transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-indigo-500 ${
+        collapsed ? "justify-center" : "gap-3 px-3"
+      } ${active
+        ? "bg-indigo-50 text-indigo-700 font-bold dark:bg-indigo-400/15 dark:text-indigo-200"
+        : "font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/5 dark:hover:text-white"
+      }`}
     >
-      <NavLink
-        to={item.to}
-        aria-label={collapsed ? t(item.label) : undefined}
-        onMouseEnter={() => onHover(item.to)}
-        onFocus={() => onHover(item.to)}
-        className={`group relative flex items-center rounded-xl h-10 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60 ${
-          collapsed ? "justify-center w-full" : "gap-2.5 pl-1.5 pr-2.5"
-        } ${active ? "text-slate-900 dark:text-white" : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"}`}
-      >
-        {active && (
-          <motion.span
-            layoutId="sidebar-active-pill"
-            className="absolute inset-0 rounded-xl bg-surface dark:bg-white/[0.07] ring-1 ring-line shadow-xs"
-            transition={{ type: "spring", stiffness: 480, damping: 36 }}
-          />
-        )}
-        <AnimatePresence>
-          {hovered && !active && (
-            <motion.span
-              layoutId="sidebar-hover-pill"
-              className="absolute inset-0 rounded-xl bg-slate-200/60 dark:bg-white/[0.05]"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ type: "spring", stiffness: 520, damping: 40, opacity: { duration: 0.12 } }}
-            />
-          )}
-        </AnimatePresence>
+      {active && <span aria-hidden className="absolute left-0 h-5 w-[3px] rounded-full bg-indigo-600 dark:bg-indigo-400" />}
+      <Icon className={`size-[18px] shrink-0 ${active ? "" : "text-slate-500 dark:text-slate-400 group-hover:text-current"}`} strokeWidth={active ? 2.2 : 1.8} />
+      {!collapsed && <span className="truncate">{label}</span>}
+      <Badge {...badge} compact={collapsed} />
+    </NavLink>
+  );
+};
 
-        <span className={`relative shrink-0 flex items-center justify-center rounded-lg ${collapsed ? "w-9 h-9" : "w-7 h-7"}`}>
-          {active && (
-            <motion.span
-              className={`absolute inset-0 rounded-lg ${accent.tile} shadow-sm`}
-              initial={{ scale: 0.4, opacity: 0, rotate: -25 }}
-              animate={{ scale: 1, opacity: 1, rotate: 0 }}
-              transition={{ type: "spring", stiffness: 520, damping: 20 }}
-            />
-          )}
-          <Icon
-            className={`relative w-[17px] h-[17px] motion-safe:transition-transform motion-safe:duration-300 ${
-              active
-                ? "text-white"
-                : `text-slate-400 dark:text-slate-500 ${accent.hover} motion-safe:group-hover:scale-115 motion-safe:group-hover:-rotate-[8deg]`
-            }`}
-            strokeWidth={active ? 2.3 : 1.9}
-          />
-        </span>
-        {!collapsed && (
-          <span className={`relative text-[13.5px] truncate motion-safe:transition-transform motion-safe:duration-200 ${active ? "font-semibold" : "font-medium motion-safe:group-hover:translate-x-0.5"}`}>
-            {t(item.label)}
-          </span>
-        )}
-        {!collapsed && <Badge {...badge} />}
-        {collapsed && <Badge {...badge} compact />}
-        {collapsed && <Tooltip label={t(item.label)} hint={badge.count ? (badge.live ? t("{n} live", { n: badge.count }) : t("{n} unread", { n: badge.count })) : undefined} />}
-      </NavLink>
-    </motion.div>
+/** Folding a group never hides the destination of a new navigation or links in the icon rail. */
+const DesktopGroup: React.FC<{
+  section: NavSection;
+  collapsed: boolean;
+  isActive: (item: NavItem) => boolean;
+  data: SidebarData;
+}> = ({ section, collapsed, isActive, data }) => {
+  const { t } = useT();
+  const id = useId();
+  const [folded, setFolded] = useState(false);
+  const current = section.items.find(isActive);
+  const { pathname } = useLocation();
+  const [lastPath, setLastPath] = useState(pathname);
+  if (lastPath !== pathname) {
+    setLastPath(pathname);
+    if (current) setFolded(false);
+  }
+  const open = collapsed || !folded;
+  return (
+    <div>
+      {collapsed ? (
+        <div className="mx-2 my-2 border-t border-line" />
+      ) : (
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={id}
+          onClick={() => setFolded(open)}
+          className="group flex h-8 w-full items-center gap-2 rounded-lg px-3 text-[11px] font-bold uppercase tracking-[0.13em] text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white focus-visible:outline-indigo-500"
+        >
+          <span className={`size-1.5 rounded-full ${ACCENTS[section.title].dot}`} />
+          {t(section.title)}
+          <ChevronDown className={`ml-auto size-3.5 motion-safe:transition-transform ${open ? "" : "-rotate-90"}`} />
+        </button>
+      )}
+      <div id={id} hidden={!open} className="space-y-0.5">
+        {section.items.map((item) => (
+          <SidebarLink key={item.to} item={item} active={item === current} collapsed={collapsed} badge={badgeFor(item, data)} />
+        ))}
+      </div>
+    </div>
   );
 };
 
@@ -617,23 +597,18 @@ const StreakCard: React.FC<{ data: SidebarData; onOpen: () => void }> = ({ data,
     <motion.button
       type="button"
       onClick={onOpen}
-      whileHover={{ y: -2 }}
-      whileTap={{ scale: 0.98 }}
-      transition={{ type: "spring", stiffness: 400, damping: 25 }}
-      className="group w-full text-left relative overflow-hidden rounded-2xl border border-slate-200/80 dark:border-white/10 bg-white/80 dark:bg-white/[0.04] backdrop-blur-sm p-3.5 transition-shadow hover:shadow-lg hover:shadow-orange-500/10 dark:hover:shadow-black/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60"
+      whileTap={{ scale: 0.99 }}
+      className="group w-full text-left rounded-2xl border border-line bg-page p-3 transition-colors hover:border-indigo-300 focus-visible:outline-indigo-500 dark:bg-white/5"
     >
-      <div className={`absolute -top-10 -right-10 w-28 h-28 rounded-full bg-amber-200/50 dark:bg-amber-500/15 blur-2xl pointer-events-none ${data.streak > 0 ? "sb-glow" : ""}`} />
-      <div className="relative flex items-center gap-3">
-        <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${data.streak > 0 ? "bg-gradient-to-br from-amber-400 via-orange-500 to-rose-500 shadow-md shadow-orange-500/15" : "bg-slate-100 dark:bg-white/5"}`}>
-          <span className={`inline-flex ${data.streak > 0 ? "sb-flicker" : ""}`}>
-            <Flame className={`w-5 h-5 ${data.streak > 0 ? "text-white fill-white/40" : "text-slate-400"}`} />
-          </span>
-        </div>
+      <div className="flex items-center gap-2.5">
+        <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-amber-100 text-orange-600 dark:bg-amber-400/15 dark:text-amber-300">
+          <Flame className={`size-5 ${data.streak ? "fill-amber-400/50" : ""}`} />
+        </span>
         <div className="min-w-0">
-          <p className="text-[15px] font-bold text-slate-900 dark:text-slate-100 leading-tight tabular-nums">
+          <p className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-tight tabular-nums">
             {data.streak > 0 ? t("{n}-day streak", { n: data.streak }) : t("Start a streak")}
           </p>
-          <p className="text-[11.5px] text-slate-500 dark:text-slate-400 truncate">
+          <p className="mt-0.5 text-balance text-[11px] leading-snug text-slate-500 dark:text-slate-400">
             {data.streak > 0
               ? data.practicedToday
                 ? t("Done for today. See you tomorrow")
@@ -651,23 +626,18 @@ const StreakCard: React.FC<{ data: SidebarData; onOpen: () => void }> = ({ data,
         )}
       </div>
       <div className="relative mt-3">
-        <div className="flex items-center justify-between text-[11px] mb-1.5">
-          <span className="font-semibold text-slate-700 dark:text-slate-300">{tr("Level")}{" "}{data.level}</span>
-          <span className="text-slate-500 dark:text-slate-400 tabular-nums">{data.xp.toLocaleString()} XP</span>
-        </div>
-        <div className="h-1.5 rounded-full bg-slate-100 dark:bg-white/5 overflow-hidden">
-          <motion.div
-            className="relative h-full rounded-full overflow-hidden bg-gradient-to-r from-indigo-500 via-violet-500 to-fuchsia-500"
-            initial={{ width: 0 }}
-            animate={{ width: `${data.levelProgress}%` }}
-            transition={reduced ? { duration: 0 } : { duration: 1, ease: [0.22, 1, 0.36, 1], delay: 0.3 }}
-          >
-            <span aria-hidden className="sb-gloss absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/70 dark:via-white/70 to-transparent" />
-          </motion.div>
-        </div>
-        <p className="mt-1.5 text-[11px] text-slate-400 dark:text-slate-500 tabular-nums">
+        <p className="mb-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 tabular-nums">
+          <span className="float-right lg:hidden">{data.xp.toLocaleString()} XP</span>
           {data.xpToNext > 0 ? tr("{xpToNext} XP to Level {value}", { xpToNext: data.xpToNext.toLocaleString(), value: data.level + 1 }) : tr("Max level reached 🎉")}
         </p>
+        <div className="h-1.5 rounded-full bg-slate-200 dark:bg-white/10 overflow-hidden">
+          <motion.div
+            className="relative h-full rounded-full overflow-hidden bg-linear-to-r from-indigo-600 to-indigo-400"
+            initial={{ width: 0 }}
+            animate={{ width: `${data.levelProgress}%` }}
+            transition={reduced ? { duration: 0 } : { duration: 0.45, ease: "easeOut" }}
+          />
+        </div>
       </div>
     </motion.button>
   );
@@ -680,7 +650,7 @@ const LiveNowList: React.FC<{ data: SidebarData; onJoin: (roomId: string) => voi
     <div>
       <p className="px-3 mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.15em] text-rose-500">
         <span className="relative w-1.5 h-1.5 rounded-full bg-rose-500">
-          <span className="absolute inset-0 rounded-full bg-rose-500 animate-ping opacity-70" />
+          <span className="absolute inset-0 rounded-full bg-rose-500 motion-safe:animate-ping opacity-70" />
         </span>
         {tr("Live now")}</p>
       <div className="space-y-1">
@@ -732,13 +702,12 @@ export const Sidebar: React.FC<{ className?: string }> = ({ className }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmLogout, setConfirmLogout] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
-  const reduced = useReducedMotion();
-  const [intro] = useState(() => !introPlayed && !reduced);
-  const [hovered, setHovered] = useState<string | null>(null);
+  const navRef = useRef<HTMLElement>(null);
 
+  // Keep deep links and command-palette jumps visible without moving the page.
   useEffect(() => {
-    introPlayed = true;
-  }, []);
+    navRef.current?.querySelector<HTMLElement>("[data-current]")?.scrollIntoView({ block: "nearest" });
+  }, [location.pathname, collapsed]);
 
   const isActive = useCallback(
     (item: NavItem) =>
@@ -843,26 +812,24 @@ export const Sidebar: React.FC<{ className?: string }> = ({ className }) => {
   const desktop = (
     <aside
       aria-label={tr("Main navigation")}
-      className={`hidden lg:flex fixed left-0 top-0 bottom-0 z-50 flex-col bg-slate-50 dark:bg-shell border-r border-slate-200/80 dark:border-white/[0.06] transition-[width] duration-300 ease-[cubic-bezier(0.4,0,0.2,1)] ${className ?? ""}`}
+      className={`hidden lg:flex fixed left-0 top-0 bottom-0 z-50 flex-col bg-surface dark:bg-shell border-r border-line motion-safe:transition-[width] duration-300 ease-[cubic-bezier(0.4,0,0.2,1)] ${className ?? ""}`}
       style={{ width: collapsed ? SIDEBAR_WIDTH.collapsed : SIDEBAR_WIDTH.expanded }}
     >
       {/* Logo + collapse */}
-      <div className={`h-16 shrink-0 flex items-center ${collapsed ? "justify-center px-3" : "justify-between pl-4 pr-3"}`}>
-        <motion.button
+      <div className={`h-[72px] shrink-0 flex items-center ${collapsed ? "justify-center" : "justify-between pl-4 pr-3"}`}>
+        <button
           type="button"
           onClick={() => navigate("/dashboard")}
-          whileHover={{ scale: 1.04 }}
-          whileTap={{ scale: 0.96 }}
-          transition={{ type: "spring", stiffness: 500, damping: 22 }}
-          className="group flex items-center min-w-0 rounded-xl p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60"
+          className="flex items-center gap-2 rounded-xl focus-visible:outline-indigo-500"
           aria-label={tr("SpeakBetter home")}
         >
-          {collapsed ? (
-            <LogoMark size={40} />
-          ) : (
-            <SpeakBetterLogo />
+          <LogoMark size={36} animated={false} />
+          {!collapsed && (
+            <span className="text-[18px] font-extrabold tracking-[-0.045em] text-slate-900 dark:text-white">
+              Speak<span className="text-indigo-600 dark:text-indigo-300">Better</span>
+            </span>
           )}
-        </motion.button>
+        </button>
         {!collapsed && (
           <div className="flex items-center gap-1">
             <NotificationBell variant="sidebar" />
@@ -873,7 +840,7 @@ export const Sidebar: React.FC<{ className?: string }> = ({ className }) => {
               aria-label={tr("Collapse sidebar")}
               title={tr("Collapse ({MOD_KEY}+B)", { MOD_KEY })}
             >
-              <ChevronLeft className="w-4 h-4" />
+              <PanelLeftClose className="size-[17px]" />
             </button>
           </div>
         )}
@@ -886,15 +853,15 @@ export const Sidebar: React.FC<{ className?: string }> = ({ className }) => {
       )}
 
       {/* Search + primary action */}
-      <div className={`shrink-0 space-y-2 ${collapsed ? "px-3" : "px-3"}`}>
+      <div className="shrink-0 space-y-2.5 px-4 pb-3">
         <button
           type="button"
           onClick={openPalette}
-          className={`group relative w-full h-9 flex items-center rounded-xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-white/[0.03] text-slate-500 dark:text-slate-400 hover:border-slate-300 dark:hover:border-white/20 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60 ${collapsed ? "justify-center" : "gap-2 px-3"}`}
+          className={`group relative w-full h-10 flex items-center rounded-xl border border-line bg-page dark:bg-white/5 text-slate-500 dark:text-slate-400 hover:border-slate-300 dark:hover:border-white/20 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60 ${collapsed ? "justify-center" : "gap-2 px-3"}`}
           aria-label={tr("Search and jump to")}
         >
           <Search className="w-4 h-4 shrink-0" />
-          {!collapsed && <span className="text-[13px] flex-1 text-left">{t("Search…")}</span>}
+          {!collapsed && <span className="text-[13px] font-medium flex-1 text-left">{t("Search…")}</span>}
           {!collapsed && <span className="flex gap-0.5"><Kbd>{MOD_KEY}</Kbd><Kbd>K</Kbd></span>}
           {collapsed && <Tooltip label={tr("Search")} hint={`${MOD_KEY} K`} />}
         </button>
@@ -902,80 +869,37 @@ export const Sidebar: React.FC<{ className?: string }> = ({ className }) => {
         <motion.button
           type="button"
           onClick={() => navigate("/voice")}
-          whileHover={{ y: -1.5 }}
-          whileTap={{ scale: 0.97 }}
-          transition={{ type: "spring", stiffness: 500, damping: 24 }}
-          className="group relative overflow-visible w-full h-10 flex items-center justify-center gap-2 rounded-xl text-white font-semibold text-[13.5px] bg-indigo-600 hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-600 shadow-[inset_0_1px_0_rgb(255_255_255/0.16),var(--shadow-sm)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-50 dark:focus-visible:ring-offset-shell"
+          whileTap={{ scale: 0.98 }}
+          className="group relative flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 text-sm font-bold text-white shadow-sm hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-600 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500"
           aria-label={tr("Start speaking")}
         >
-          <Mic className="relative w-4 h-4 motion-safe:transition-transform motion-safe:group-hover:scale-110" />
+          {!collapsed && <VoiceWave />}
+          <Mic className="relative size-[17px]" />
           {!collapsed && <span className="relative">{t("Start speaking")}</span>}
-          {!collapsed && <span className="relative"><Equalizer /></span>}
           {collapsed && <Tooltip label={tr("Start speaking")} />}
         </motion.button>
       </div>
 
       {/* Navigation */}
-      <motion.nav
-        layoutScroll
-        className="flex-1 overflow-y-auto overflow-x-hidden px-3 pt-4 pb-3 space-y-5"
-        style={{ scrollbarWidth: "thin" }}
-        onMouseLeave={() => setHovered(null)}
-        onBlur={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setHovered(null);
-        }}
+      <nav
+        ref={navRef}
+        className="min-h-0 flex-1 space-y-3 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pb-6 scroll-pt-2 scroll-pb-6 mask-b-from-[calc(100%-24px)] mask-b-to-100%"
       >
-        {NAV_SECTIONS.map((section, sectionIndex) => {
-          const accent = ACCENTS[section.title] ?? ACCENTS.Home;
-          const offset = NAV_SECTIONS.slice(0, sectionIndex).reduce((n, s) => n + s.items.length, 0);
-          return (
-            <div key={section.title}>
-              {collapsed ? (
-                <div className="mx-2 mb-2 border-t border-slate-200/70 dark:border-white/[0.06] first:hidden" />
-              ) : (
-                <motion.p
-                  initial={intro ? { opacity: 0 } : false}
-                  animate={{ opacity: 1 }}
-                  transition={{ delay: 0.08 + offset * 0.028 }}
-                  className="px-3 mb-1.5 flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-slate-400 dark:text-slate-500"
-                >
-                  <span className={`w-1.5 h-1.5 rounded-full ${accent.dot}`} />
-                  {t(section.title)}
-                  <span className="flex-1 h-px bg-line" />
-                </motion.p>
-              )}
-              <div className="space-y-0.5">
-                {section.items.map((item, i) => (
-                  <SidebarLink
-                    key={item.to}
-                    item={item}
-                    collapsed={collapsed}
-                    active={isActive(item)}
-                    badge={badgeFor(item, data)}
-                    accent={accent}
-                    hovered={hovered === item.to}
-                    onHover={setHovered}
-                    intro={intro}
-                    index={offset + i}
-                  />
-                ))}
-              </div>
-            </div>
-          );
-        })}
-
+        {NAV_SECTIONS.map((section) => (
+          <DesktopGroup key={section.title} section={section} collapsed={collapsed} isActive={isActive} data={data} />
+        ))}
         {!collapsed && <LiveNowList data={data} onJoin={(id) => navigate(`/voice/${id}`)} />}
-      </motion.nav>
+      </nav>
 
       {/* Streak / XP */}
       {!collapsed && (
-        <div className="shrink-0 px-3 pb-3">
+        <div className="shrink-0 px-4 pt-3 pb-2 [@media(max-height:640px)]:hidden">
           <StreakCard data={data} onOpen={() => navigate("/progress")} />
         </div>
       )}
 
       {/* User */}
-      <div ref={menuRef} className="relative shrink-0 border-t border-slate-200/70 dark:border-white/[0.06] p-3">
+      <div ref={menuRef} className="relative shrink-0 border-t border-line px-3 py-2">
         <AnimatePresence>
           {menuOpen && (
             <motion.div
@@ -1026,6 +950,7 @@ export const Sidebar: React.FC<{ className?: string }> = ({ className }) => {
         <button
           type="button"
           onClick={() => { setMenuOpen((v) => !v); setConfirmLogout(false); }}
+          aria-label={userName}
           aria-haspopup="menu"
           aria-expanded={menuOpen}
           className={`group relative w-full flex items-center rounded-xl p-1.5 transition-colors hover:bg-slate-100 dark:hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60 ${collapsed ? "justify-center" : "gap-3"}`}
@@ -1037,10 +962,11 @@ export const Sidebar: React.FC<{ className?: string }> = ({ className }) => {
             <span className="min-w-0 flex-1 text-left">
               <span className="block text-[13.5px] font-semibold text-slate-800 dark:text-slate-100 truncate">{userName}</span>
               <span className="flex items-center gap-1 text-[11.5px] text-slate-500 dark:text-slate-400">
-                <Flame className={`w-3 h-3 ${data.streak > 0 ? "text-orange-500" : ""}`} /> {data.streak} {" "}{tr("· Level")}{" "}{data.level}
+                {tr("Level {level}", { level: data.level })} · {data.xp.toLocaleString()} XP
               </span>
             </span>
           )}
+          {!collapsed && <ChevronsUpDown className="size-4 shrink-0 text-slate-500 dark:text-slate-400" />}
           {collapsed && <Tooltip label={userName} hint={tr("Level {level}", { level: data.level })} />}
         </button>
 
@@ -1051,7 +977,7 @@ export const Sidebar: React.FC<{ className?: string }> = ({ className }) => {
             className="group relative mt-2 w-full h-9 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:bg-white/5 dark:hover:text-slate-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60"
             aria-label={tr("Expand sidebar")}
           >
-            <ChevronRight className="w-4 h-4" />
+            <PanelLeftOpen className="size-[17px]" />
             <Tooltip label={tr("Expand")} hint={`${MOD_KEY} B`} />
           </button>
         )}
@@ -1064,7 +990,7 @@ export const Sidebar: React.FC<{ className?: string }> = ({ className }) => {
   const tabs: Array<{ label: string; icon: LucideIcon; to?: string; active: boolean; badge?: { count?: number; live?: boolean }; onClick?: () => void }> = [
     { label: msg("Home"), icon: LayoutDashboard, to: "/dashboard", active: isActive(NAV_SECTIONS[0].items[0]) },
     { label: msg("Speak"), icon: AudioLines, to: "/voice", active: location.pathname.startsWith("/voice"), badge: badgeFor(NAV_SECTIONS[1].items[0], data) },
-    { label: msg("Chat"), icon: MessageCircle, to: "/chat", active: location.pathname.startsWith("/chat"), badge: badgeFor(NAV_SECTIONS[1].items[1], data) },
+    { label: msg("Chat"), icon: MessageCircle, to: "/chat", active: location.pathname.startsWith("/chat"), badge: { count: data.unreadChats } },
     { label: msg("Learn"), icon: BookOpen, to: "/words", active: learnPaths.some(isActive) },
     { label: msg("More"), icon: Menu, active: isMobileMenuOpen, onClick: () => setMobileMenuOpen(true) },
   ];
