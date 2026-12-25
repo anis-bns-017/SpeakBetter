@@ -1,3 +1,4 @@
+import { confirmMessage } from "./confirmMessage";
 import React, {
   useState,
   useRef,
@@ -148,12 +149,16 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   const {
     data: chatMessages,
     isLoading: isLoadingChat,
+    isError: failedChat,
+    refetch: retryChat,
     fetchNextPage,
     hasNextPage,
   } = useMessages(chatId || "");
   const {
     data: communityMessages,
     isLoading: isLoadingCommunity,
+    isError: failedCommunity,
+    refetch: retryCommunity,
     fetchNextPage: fetchNextCommunityPage,
     hasNextPage: hasNextCommunityPage,
   } = useCommunityMessages(communityId || "");
@@ -356,10 +361,19 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       const trimmed = content.trim();
       if (!trimmed && !mediaUrl && !fileUrl) return;
 
+      const confirmed = (outcome: Awaited<ReturnType<typeof confirmMessage>>) => {
+        if (outcome === "unknown") {
+          toast.warning(tr("Delivery unconfirmed. Check the conversation before retrying."));
+        }
+        return outcome === "confirmed";
+      };
+
       if (editingMessage) {
         try {
-          if (socket?.connected) {
-            editSocketMessage(editingMessage.id, trimmed);
+          if (socket?.connected && isConnected) {
+            const outcome = await confirmMessage(socket, { id: editingMessage.id }, trimmed,
+              () => editSocketMessage(editingMessage.id, trimmed));
+            if (!confirmed(outcome)) return false;
           } else {
             await editMessageMutation.mutateAsync({
               messageId: editingMessage.id,
@@ -369,11 +383,11 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           toast.success(tr("Message updated ✨"), { id: "chat-edit-ok" });
         } catch {
           toast.error(tr("Failed to update message"), { id: "chat-edit-failed" });
-        } finally {
-          setEditingMessage(null);
-          setReplyTo(null);
+          return false;
         }
-        return;
+        setEditingMessage(null);
+        setReplyTo(null);
+        return true;
       }
 
       const payload = {
@@ -399,10 +413,11 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       };
 
       try {
-        if (socket?.connected) {
-          sendSocketMessage(
-            isCommunity ? { communityId, ...payload } : { chatId, ...payload },
-          );
+        if (socket?.connected && isConnected) {
+          const destination = isCommunity ? { communityId: communityId! } : { chatId: chatId! };
+          const outcome = await confirmMessage(socket, destination, trimmed,
+            () => sendSocketMessage({ ...destination, ...payload }), payload.type);
+          if (!confirmed(outcome)) return false;
         } else if (isCommunity) {
           await sendCommunityMessageRest.mutateAsync({
             communityId: communityId!,
@@ -413,15 +428,18 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         }
       } catch {
         toast.error(tr("Failed to send message"), { id: "chat-send-failed" });
+        return false;
       }
 
       setReplyTo(null);
       setEditingMessage(null);
       setTimeout(() => scrollToBottom(true), 50);
+      return true;
     },
     [
       editingMessage,
       socket,
+      isConnected,
       editSocketMessage,
       editMessageMutation,
       replyTo?.id,
@@ -863,6 +881,17 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     </button>
   );
 
+  if (!rawMessages && (isCommunity ? failedCommunity : failedChat)) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-4 p-6 text-center text-slate-700 dark:text-slate-200">
+        <p role="alert">{tr("Couldn’t load messages.")}</p>
+        <button className="rounded-xl bg-indigo-600 px-5 py-3 font-semibold text-white"
+          onClick={() => void (isCommunity ? retryCommunity() : retryChat())}>{tr("Try again")}</button>
+        {onBack && <button onClick={onBack} className="p-2 text-sm underline">{tr("Back to conversations")}</button>}
+      </div>
+    );
+  }
+
   if (isLoading) {
     return (
       <div className="flex h-full flex-col items-center justify-center bg-gradient-to-br from-slate-50 to-slate-100/80">
@@ -874,13 +903,14 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         </motion.div>
         <p className="mt-4 text-sm font-medium text-slate-400">
           {tr("Loading conversation…")}</p>
+        {onBack && <button onClick={onBack} className="mt-3 p-2 text-sm text-indigo-600 md:hidden">{tr("Back to conversations")}</button>}
       </div>
     );
   }
 
   return (
     <div
-      className="relative flex h-full flex-col overflow-hidden bg-gradient-to-br from-slate-50 via-white to-slate-50/80"
+      className="relative flex h-full flex-col overflow-hidden bg-slate-50 dark:bg-canvas"
       onMouseEnter={() => setIsHovering(true)}
       onMouseLeave={() => setIsHovering(false)}
       {...dropHandlers}
@@ -909,14 +939,15 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       </div>
 
       {/* ─── Header ────────────────────────────────────────────────── */}
-      <header className="relative z-20 flex shrink-0 items-center gap-2 border-b border-white/20 bg-white/70 px-2 py-2.5 backdrop-blur-xl sm:px-4">
+      <header className="relative z-20 flex shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-2 py-2.5 sm:px-4 dark:border-white/10 dark:bg-panel">
         {onBack && (
           <motion.button
             whileHover={{ scale: 1.05 }}
             whileTap={{ scale: 0.95 }}
             type="button"
             onClick={onBack}
-            className="rounded-full p-2.5 text-slate-600 transition-colors hover:bg-slate-100/80 lg:hidden"
+            aria-label={tr("Back to conversations")}
+            className="rounded-full p-2.5 text-slate-600 transition-colors hover:bg-slate-100/80 md:hidden dark:text-slate-200"
           >
             <ArrowLeft className="h-5 w-5" />
           </motion.button>

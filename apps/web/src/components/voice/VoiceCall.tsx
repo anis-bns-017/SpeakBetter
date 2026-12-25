@@ -445,7 +445,7 @@ export const VoiceCall: React.FC<VoiceCallProps> = ({
 
   const handleToggleMute = useCallback(async () => {
     const muted = await toggleMute();
-    setIsMuted(muted);
+    if (muted !== undefined) setIsMuted(muted);
   }, [toggleMute]);
 
   const handleToggleVideo = useCallback(() => {

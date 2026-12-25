@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../../contexts/useAuth";
 import {
@@ -40,7 +40,8 @@ import {
   Flag,
   MessageCircle,
 } from "lucide-react";
-import { motion, AnimatePresence } from "framer-motion";
+import { conversationName } from "./inbox";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { toast } from "sonner";
 import { tr, msg } from "../../i18n/core";
 
@@ -89,9 +90,6 @@ const listItemVariants = {
   exit: { opacity: 0, x: 20 },
 };
 
-const hoverScale = { scale: 1.02 };
-const tapScale = { scale: 0.98 };
-
 export const ChatList: React.FC<ChatListProps> = ({
   chats,
   selectedChatId,
@@ -102,7 +100,8 @@ export const ChatList: React.FC<ChatListProps> = ({
   const queryClient = useQueryClient();
   const updateState = useUpdateChatState();
   const { data: privacy } = useChatPrivacy();
-  const [hoveredChatId, setHoveredChatId] = useState<string | null>(null);
+  const reduced = useReducedMotion();
+  const activeRow = useRef<HTMLDivElement>(null);
   const [showContextMenu, setShowContextMenu] = useState<string | null>(null);
   const [muteMenuFor, setMuteMenuFor] = useState<string | null>(null);
   const [reportTarget, setReportTarget] = useState<{ type: "USER"; id: string; label: string } | null>(null);
@@ -118,12 +117,31 @@ export const ChatList: React.FC<ChatListProps> = ({
   const getMyParticipant = (chat: Chat) =>
     chat.participants?.find((p) => p.userId === user?.id);
 
-  const getChatName = (chat: Chat) => {
-    if (chat.type === "PRIVATE") {
-      return getOtherParticipant(chat)?.name || "Unknown User";
-    }
-    return chat.name || "Group Chat";
-  };
+  useEffect(() => {
+    if (!showContextMenu && !muteMenuFor) return;
+    const close = () => {
+      setShowContextMenu(null);
+      setMuteMenuFor(null);
+    };
+    const outside = (event: Event) => {
+      if (!activeRow.current?.contains(event.target as Node)) close();
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      activeRow.current?.querySelector<HTMLButtonElement>("[aria-expanded]")?.focus();
+      close();
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("focusin", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("focusin", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [showContextMenu, muteMenuFor]);
+
+  const getChatName = (chat: Chat) => conversationName(chat, user?.id);
 
   const getChatAvatar = (chat: Chat) => {
     if (chat.type === "PRIVATE") return getOtherParticipant(chat)?.avatarUrl;
@@ -136,17 +154,8 @@ export const ChatList: React.FC<ChatListProps> = ({
     return other ? onlineUserIds.has(other.id) : false;
   };
 
-  const isUnread = (chat: Chat) => {
-    if (chat.unreadCount && chat.unreadCount > 0) return true;
-    const lastMsg = chat.messages?.[0];
-    if (!lastMsg || lastMsg.senderId === user?.id) return false;
-    const me = getMyParticipant(chat);
-    if (!me?.lastReadAt) return true;
-    return new Date(lastMsg.createdAt) > new Date(me.lastReadAt);
-  };
-
   const getUnreadCount = (chat: Chat) => {
-    if (chat.unreadCount && chat.unreadCount > 0) return chat.unreadCount;
+    if (chat.unreadCount != null) return chat.unreadCount;
     const lastMsg = chat.messages?.[0];
     if (!lastMsg || lastMsg.senderId === user?.id) return 0;
     const me = getMyParticipant(chat);
@@ -210,8 +219,7 @@ export const ChatList: React.FC<ChatListProps> = ({
       return (
         <>
           {statusIcon}
-          {prefix}
-          <span className="line-clamp-1">{msg.content}</span>
+          <span className="min-w-0 truncate">{prefix}{msg.content}</span>
         </>
       );
     }
@@ -291,20 +299,6 @@ export const ChatList: React.FC<ChatListProps> = ({
     }
   };
 
-  const sortedChats = useMemo(() => {
-    return [...chats].sort((a, b) => {
-      const aPinned = a.isPinned ? 1 : 0;
-      const bPinned = b.isPinned ? 1 : 0;
-      if (aPinned !== bPinned) return bPinned - aPinned;
-      
-      // Sort by last message time
-      const aTime = a.messages?.[0]?.createdAt || a.updatedAt;
-      const bTime = b.messages?.[0]?.createdAt || b.updatedAt;
-      return new Date(bTime).getTime() - new Date(aTime).getTime();
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chats, user?.id]);
-
   const contextMenuItems = (chat: Chat) => [
     { icon: chat.isPinned ? StarOff : Star, label: chat.isPinned ? "Unpin" : "Pin", action: "pin" },
     { icon: chat.isArchived ? ArchiveRestore : Archive, label: chat.isArchived ? "Unarchive" : "Archive", action: "archive" },
@@ -315,7 +309,7 @@ export const ChatList: React.FC<ChatListProps> = ({
     ...(chat.type === "PRIVATE" ? [{ icon: Flag, label: msg("Report"), action: "report", danger: true }] : []),
   ];
 
-  if (sortedChats.length === 0) {
+  if (chats.length === 0) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-4">
         <motion.div
@@ -335,18 +329,17 @@ export const ChatList: React.FC<ChatListProps> = ({
   }
 
   return (
-    <div className="flex-1 p-2 space-y-1 overflow-y-auto custom-scrollbar">
+    <div className="px-2 space-y-1">
       <AnimatePresence mode="popLayout">
-        {sortedChats.map((chat, index) => {
+        {chats.map((chat, index) => {
           const isSelected = selectedChatId === chat.id;
           const avatarUrl = getChatAvatar(chat);
           const name = getChatName(chat);
           const isGroup = chat.type !== "PRIVATE";
           const online = isOnline(chat);
-          const unread = isUnread(chat);
           const unreadCount = getUnreadCount(chat);
           const lastMsg = chat.messages?.[0];
-          const isHovered = hoveredChatId === chat.id;
+          const unread = unreadCount > 0;
           const isContextOpen = showContextMenu === chat.id;
 
           // Generate avatar colors
@@ -358,7 +351,7 @@ export const ChatList: React.FC<ChatListProps> = ({
             "from-purple-500 to-pink-600",
             "from-amber-500 to-orange-600",
           ];
-          const colorIndex = chat.id.charCodeAt(0) % avatarColors.length;
+          const colorIndex = Array.from(chat.id).reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) >>> 0, 0) % avatarColors.length;
 
           return (
             <motion.div
@@ -368,26 +361,19 @@ export const ChatList: React.FC<ChatListProps> = ({
               animate="visible"
               exit="exit"
               variants={listItemVariants}
-              transition={{ duration: 0.2, delay: index * 0.02 }}
-              onMouseEnter={() => setHoveredChatId(chat.id)}
-              onMouseLeave={() => {
-                setHoveredChatId(null);
-                setShowContextMenu(null);
-                setMuteMenuFor(null);
-              }}
+              transition={{ duration: reduced ? 0 : 0.16, delay: reduced ? 0 : Math.min(index, 5) * 0.015 }}
+              ref={isContextOpen || muteMenuFor === chat.id ? activeRow : undefined}
               className="relative"
             >
-              {/* Chat Item */}
-              <motion.div
-                whileHover={!isSelected ? hoverScale : undefined}
-                whileTap={tapScale}
-                onClick={() => onSelectChat(chat.id)}
-                className={`relative p-3 rounded-2xl cursor-pointer transition-all flex items-center gap-3.5 ${
-                  isSelected
-                    ? "bg-gradient-to-r from-indigo-50 to-violet-50 border border-indigo-200/60 shadow-md shadow-indigo-500/5"
-                    : "bg-transparent hover:bg-slate-50/80 border border-transparent hover:border-slate-200/60"
-                } ${unread ? "bg-opacity-70" : ""}`}
-              >
+              <div className={`relative flex items-center gap-3 rounded-xl border py-3 pl-3 pr-10 transition-colors ${
+                isSelected
+                  ? "border-indigo-200 bg-indigo-50 dark:border-indigo-400/30 dark:bg-indigo-500/15"
+                  : "border-transparent hover:bg-slate-50 dark:hover:bg-white/5"
+              }`}>
+                <button type="button" onClick={() => onSelectChat(chat.id)}
+                  aria-label={unread ? tr("{name}, {count} unread", { name, count: unreadCount }) : name}
+                  aria-current={isSelected ? "page" : undefined}
+                  className="absolute inset-0 z-10 rounded-xl focus-visible:outline-2 focus-visible:outline-indigo-500" />
                 {/* Selection Indicator */}
                 {isSelected && (
                   <motion.div
@@ -406,11 +392,11 @@ export const ChatList: React.FC<ChatListProps> = ({
                       <img
                         src={avatarUrl}
                         alt={name}
-                        className="w-13 h-13 rounded-2xl object-cover border-2 border-white shadow-sm"
+                        className="w-11 h-11 rounded-full object-cover border-2 border-white shadow-sm"
                       />
                     ) : (
                       <div
-                        className={`w-13 h-13 rounded-2xl font-bold text-base flex items-center justify-center bg-gradient-to-br ${avatarColors[colorIndex]} text-white shadow-lg shadow-${avatarColors[colorIndex].split(" ")[0]}/20`}
+                        className={`w-11 h-11 rounded-full font-bold text-base flex items-center justify-center bg-gradient-to-br ${avatarColors[colorIndex]} text-white shadow-sm`}
                       >
                         {name.charAt(0).toUpperCase()}
                       </div>
@@ -434,8 +420,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                     {/* Online Status */}
                     {online && (
                       <motion.span
-                        animate={{ scale: [1, 1.2, 1] }}
-                        transition={{ duration: 2, repeat: Infinity }}
+                        aria-label={tr("Online")}
                         className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-500 border-2 border-white shadow-sm"
                       />
                     )}
@@ -452,16 +437,16 @@ export const ChatList: React.FC<ChatListProps> = ({
                       <h4
                         className={`font-semibold text-sm truncate ${
                           isSelected
-                            ? "text-indigo-950"
+                            ? "text-indigo-950 dark:text-indigo-100"
                             : unread
-                              ? "text-slate-900"
-                              : "text-slate-700"
+                              ? "text-slate-900 dark:text-white"
+                              : "text-slate-700 dark:text-slate-200"
                         }`}
                       >
                         {name}
                       </h4>
                       {isGroup && (
-                        <span className="text-[11px] font-medium text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded-full">
+                        <span className="text-[11px] font-medium text-slate-600 bg-slate-100 dark:text-slate-200 dark:bg-white/10 px-1.5 py-0.5 rounded-full">
                           {chat.participants?.length || 0}
                         </span>
                       )}
@@ -480,7 +465,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                         className={`text-[11px] shrink-0 flex items-center gap-1 ${
                           unread
                             ? "text-indigo-600 font-semibold"
-                            : "text-slate-400"
+                            : "text-slate-500 dark:text-slate-400"
                         }`}
                       >
                         <Clock className="w-2.5 h-2.5 opacity-50" />
@@ -491,12 +476,12 @@ export const ChatList: React.FC<ChatListProps> = ({
 
                   <div className="flex items-center justify-between gap-2">
                     <div
-                      className={`text-xs truncate flex-1 flex items-center gap-0.5 ${
+                      className={`min-w-0 text-xs truncate flex-1 flex items-center gap-0.5 ${
                         unread
-                          ? "text-slate-800 font-medium"
+                          ? "text-slate-800 font-medium dark:text-slate-100"
                           : isSelected
-                            ? "text-indigo-700/80 font-medium"
-                            : "text-slate-500"
+                            ? "text-indigo-700 font-medium dark:text-indigo-200"
+                            : "text-slate-500 dark:text-slate-400"
                       }`}
                     >
                       {renderLastMessage(chat)}
@@ -522,23 +507,19 @@ export const ChatList: React.FC<ChatListProps> = ({
                 </div>
 
                 {/* Context Menu Trigger */}
-                {isHovered && !isSelected && (
-                  <motion.button
-                    initial={{ opacity: 0, scale: 0.8 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.8 }}
-                    whileHover={{ scale: 1.1 }}
-                    whileTap={{ scale: 0.9 }}
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setShowContextMenu(isContextOpen ? null : chat.id);
-                    }}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-xl bg-surface/80 backdrop-blur-sm text-slate-400 hover:text-slate-600 hover:bg-surface shadow-sm border border-line/50 transition-all"
-                  >
-                    <MoreVertical className="w-3.5 h-3.5" />
-                  </motion.button>
-                )}
+                <button
+                  type="button"
+                  aria-label={tr("Actions for {name}", { name })}
+                  aria-expanded={isContextOpen || muteMenuFor === chat.id}
+                  onClick={() => {
+                    setMuteMenuFor(null);
+                    setShowContextMenu(isContextOpen || muteMenuFor === chat.id ? null : chat.id);
+                  }}
+                  className="absolute right-0.5 top-1/2 z-10 flex h-10 w-9 -translate-y-1/2 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-200/70 focus-visible:ring-2 focus-visible:ring-indigo-400 dark:text-slate-300 dark:hover:bg-white/10"
+                >
+                  <MoreVertical className="h-4 w-4" />
+                </button>
+              </div>
 
                 {/* Context Menu */}
                 <AnimatePresence>
@@ -548,19 +529,19 @@ export const ChatList: React.FC<ChatListProps> = ({
                       animate={{ opacity: 1, scale: 1, y: 0 }}
                       exit={{ opacity: 0, scale: 0.9, y: -5 }}
                       transition={{ type: "spring", damping: 20 }}
-                      className="absolute right-0 top-full mt-1 z-10 min-w-[180px] bg-surface/95 backdrop-blur-xl rounded-2xl border border-line/80 shadow-2xl overflow-hidden"
+                      className="relative mt-1 mx-1 bg-white dark:bg-panel backdrop-blur-xl rounded-2xl border border-line/80 shadow-sm overflow-hidden"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      <div className="py-1.5">
+                      <div className="grid grid-cols-2 gap-1 p-1.5">
                         {contextMenuItems(chat).map((item) => (
                           <motion.button
                             key={item.action}
                             whileHover={{ x: 4 }}
                             onClick={() => void handleChatAction(item.action, chat.id)}
-                            className={`flex items-center gap-2.5 w-full px-3.5 py-2 text-xs font-medium transition-colors ${
+                            className={`flex items-center gap-2 w-full rounded-lg px-2 py-2.5 text-left text-xs font-medium transition-colors ${
                               item.danger
-                                ? "text-red-600 hover:bg-red-50"
-                                : "text-slate-700 hover:bg-slate-50"
+                                ? "text-red-600 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-950"
+                                : "text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-white/10"
                             }`}
                           >
                             <item.icon className={`w-3.5 h-3.5 ${item.danger ? "text-red-400" : "text-slate-400"}`} />
@@ -579,7 +560,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                       initial={{ opacity: 0, scale: 0.9, y: -5 }}
                       animate={{ opacity: 1, scale: 1, y: 0 }}
                       exit={{ opacity: 0, scale: 0.9, y: -5 }}
-                      className="absolute right-0 top-full mt-1 z-10 min-w-[160px] bg-surface/95 backdrop-blur-xl rounded-2xl border border-line/80 shadow-2xl overflow-hidden py-1.5"
+                      className="relative mt-1 mx-1 bg-white dark:bg-panel backdrop-blur-xl rounded-2xl border border-line/80 shadow-sm overflow-hidden py-1.5"
                       onClick={(e) => e.stopPropagation()}
                     >
                       <p className="px-3.5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">{tr("Mute for")}</p>
@@ -592,7 +573,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                             toast.success(tr("{name} muted", { name }));
                             setMuteMenuFor(null);
                           }}
-                          className="block w-full px-3.5 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50"
+                          className="block w-full px-3.5 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-white/10"
                         >
                           {tr(o.label)}
                         </button>
@@ -600,7 +581,6 @@ export const ChatList: React.FC<ChatListProps> = ({
                     </motion.div>
                   )}
                 </AnimatePresence>
-              </motion.div>
             </motion.div>
           );
         })}

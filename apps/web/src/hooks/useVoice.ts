@@ -1,5 +1,6 @@
 // apps/web/src/hooks/useVoice.ts
 
+import { useRemoteAudioOutput } from "./useRemoteAudioOutput";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiClient, ensureFreshSession } from "../lib/api/client";
 import { toast } from "sonner";
@@ -1645,6 +1646,8 @@ export type LiveKitParticipantVoiceState = {
 };
 
 type LiveKitRoomOptions = {
+  volume?: number;
+  deafened?: boolean;
   onTrackSubscribed?: (track: RemoteTrack) => void;
   onAudioLevel?: (level: number) => void;
   onParticipantVoiceStateChanged?: (
@@ -1659,6 +1662,7 @@ export const useLiveKitRoom = (
   token: string | null,
   options?: LiveKitRoomOptions,
 ) => {
+  const output = useRemoteAudioOutput(options?.volume, options?.deafened);
   // The callbacks change on every render; read the latest ones without reconnecting the room
   const optionsRef = useRef(options);
   useEffect(() => {
@@ -1728,19 +1732,19 @@ export const useLiveKitRoom = (
   const toggleMute = useCallback(async () => {
     if (!room) {
       console.warn("⚠️ Cannot toggle mute: LiveKit room is not connected");
-      return false;
+      return;
     }
 
     if (room.localParticipant.permissions?.canPublish === false) {
       toast.info(tr("You're in the audience — raise your hand to speak"));
-      return true;
+      return;
     }
 
     // Unmuting needs the microphone: on a plain-http page (or an old browser) there is none to turn on
     const support = microphoneSupport();
     if (isMuted && support !== "ok") {
       toast.error(microphoneUnavailableMessage(support));
-      return isMuted;
+      return;
     }
 
     try {
@@ -1751,7 +1755,7 @@ export const useLiveKitRoom = (
     } catch (error) {
       console.error("❌ Failed to toggle microphone:", error);
       toast.error(microphoneErrorMessage(error));
-      return isMuted;
+      return;
     }
   }, [room, isMuted]);
 
@@ -1798,6 +1802,7 @@ export const useLiveKitRoom = (
       } catch {
         // ignore
       }
+      output.remove(entry.element);
       silenceElement(entry.element);
       attachedAudio.delete(key);
     };
@@ -1816,6 +1821,7 @@ export const useLiveKitRoom = (
         releaseAudio(key);
 
         const audioElement = track.attach();
+        output.add(audioElement);
         audioElement.autoplay = true;
         audioElement.setAttribute("data-livekit-audio", participantIdentity);
         audioElement.setAttribute("data-livekit-track", key);
@@ -2181,11 +2187,6 @@ export const useLiveKitRoom = (
       if (localLevelInterval) clearInterval(localLevelInterval);
 
       Array.from(attachedAudio.keys()).forEach(releaseAudio);
-      // Anything left from an earlier room instance must not keep playing under the new one
-      document
-        .querySelectorAll<HTMLMediaElement>("[data-livekit-audio]")
-        .forEach(silenceElement);
-
       if (livekitRoom) {
         try {
           livekitRoom.disconnect();
@@ -2207,7 +2208,7 @@ export const useLiveKitRoom = (
       setParticipantVoiceStates({});
       setAudioLevel(0);
     };
-  }, [token, roomName, liveKitUrl, reconnectNonce]);
+  }, [token, roomName, liveKitUrl, reconnectNonce, output]);
 
   // Stop any pending re-join when the room changes or the hook unmounts
   useEffect(

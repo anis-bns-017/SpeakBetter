@@ -75,6 +75,7 @@ export const CallSetup: React.FC<{
 }> = ({ status, waiting, connected, onStart, onStatusChange }) => {
   const [prefs, setPrefs] = useState(loadPrefs);
   const [confirmed, setConfirmed] = useState(false);
+  const [consentError, setConsentError] = useState(false);
   const [saving, setSaving] = useState(false);
   const [history, setHistory] = useState<CallHistoryItem[]>([]);
 
@@ -101,11 +102,13 @@ export const CallSetup: React.FC<{
       // remembering the choice is a convenience only
     }
     if (needsConsent) {
+      setConsentError(false);
       setSaving(true);
       try {
         await callApi.consent();
         onStatusChange({ ...(status as CallStatus), needsConsent: false, eligible: true, denial: null });
       } catch {
+        setConsentError(true);
         setSaving(false);
         return;
       }
@@ -231,6 +234,11 @@ export const CallSetup: React.FC<{
               </label>
             )}
 
+            {consentError && (
+              <p role="alert" className="mt-3 text-sm" style={{ color: COLORS.danger }}>
+                {tr("Couldn’t save your consent. Check your connection and try again.")}
+              </p>
+            )}
             <button
               onClick={start}
               disabled={!connected || saving || (needsConsent && !confirmed)}

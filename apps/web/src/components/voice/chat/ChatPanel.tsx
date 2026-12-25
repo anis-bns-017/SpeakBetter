@@ -2108,6 +2108,10 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 
   const handleTextareaKeyDown = useCallback((event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing) return;
+    if (event.key === "Enter" && event.repeat && !event.shiftKey) {
+      event.preventDefault();
+      return;
+    }
 
     if (mention && mentionMatches.length > 0) {
       if (event.key === "ArrowDown") { event.preventDefault(); setMentionIndex((i) => (i + 1) % mentionMatches.length); return; }

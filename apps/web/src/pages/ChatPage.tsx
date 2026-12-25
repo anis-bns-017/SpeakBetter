@@ -1,37 +1,5 @@
 // apps/web/src/pages/ChatPage.tsx
-/**
- * ChatPage — two-pane chat layout (list + window).
- *
- * Improvements vs the original:
- *   - FIX (critical): dynamic Tailwind classes (bg-${color}-50) silently
- *     failed because Tailwind purges them at build time. Quick actions now
- *     use a static color map so the classes are always in the bundle.
- *   - FIX (critical): X icon is now imported from lucide-react instead of
- *     a hand-rolled SVG at the bottom of the file.
- *   - FIX (critical): `isSidebarCollapsed` was misused as a notifications
- *     toggle — renamed to `notificationsEnabled` and wired to a real
- *     visual state (bell icon changes, badge hides when muted).
- *   - Full dark mode — every color has a dark: variant. A theme toggle in
- *     the sidebar footer persists to localStorage and respects
- *     prefers-color-scheme on first load.
- *   - useReducedMotion — all infinite animations (pulse dots, header
- *     glow) collapse to static when the user prefers reduced motion.
- *   - Keyboard shortcuts — Cmd/Ctrl+K focuses search, Esc clears,
- *     N starts a new chat, [/] cycles filter tabs. A hint pill in the
- *     search bar shows the / shortcut when empty.
- *   - Filter tabs — All / Unread / Groups / Direct with live counts.
- *     Active pill uses layoutId so it slides between tabs.
- *   - Real unread + online counts — computed from chats data, not
- *     hardcoded "8" and "12".
- *   - Shimmer skeletons — gradient sweep instead of plain pulse.
- *   - Stagger entrance — chat list items fade-up with a 40ms stagger.
- *   - focus-visible rings on every interactive element.
- *   - Batch "mark all read" action in the header when there are unread
- *     chats.
- *   - Sort dropdown (Recent / Unread first / Name).
- *   - Better empty states with category-specific illustrations.
- */
-
+import { onlineContacts, searchInbox, sortInbox, type SortKey } from "../components/chat/inbox";
 import { useTheme } from "../contexts/ThemeContext";
 import { useChooseTheme } from "../hooks/useChooseTheme";
 import React, {
@@ -50,11 +18,9 @@ import { useParams, useLocation, useNavigate } from "react-router-dom";
 import { ChatWindow } from "../components/chat/ChatWindow";
 import {
   MessageSquare,
-  ArrowLeft,
   MessagesSquare,
   Plus,
   Search,
-  Sparkles,
   Users,
   Bell,
   BellOff,
@@ -62,7 +28,6 @@ import {
   Keyboard,
   Moon,
   Sun,
-  User,
   Hash,
   Pin,
   Star,
@@ -94,18 +59,18 @@ const ACTION_STYLES: Record<
   },
   violet: {
     container:
-      "bg-violet-50 text-violet-600 hover:bg-violet-100 dark:bg-violet-500/10 dark:text-violet-400 dark:hover:bg-violet-500/20",
-    icon: "text-violet-500 dark:text-violet-400",
+      "bg-violet-50 text-violet-600 hover:bg-violet-100 dark:bg-violet-500/10 dark:text-violet-300 dark:hover:bg-violet-500/20",
+    icon: "text-violet-500 dark:text-violet-300",
   },
   pink: {
     container:
-      "bg-pink-50 text-pink-600 hover:bg-pink-100 dark:bg-pink-500/10 dark:text-pink-400 dark:hover:bg-pink-500/20",
-    icon: "text-pink-500 dark:text-pink-400",
+      "bg-pink-50 text-pink-600 hover:bg-pink-100 dark:bg-pink-500/10 dark:text-pink-300 dark:hover:bg-pink-500/20",
+    icon: "text-pink-500 dark:text-pink-300",
   },
   amber: {
     container:
-      "bg-amber-50 text-amber-600 hover:bg-amber-100 dark:bg-amber-500/10 dark:text-amber-400 dark:hover:bg-amber-500/20",
-    icon: "text-amber-500 dark:text-amber-400",
+      "bg-amber-50 text-amber-600 hover:bg-amber-100 dark:bg-amber-500/10 dark:text-amber-300 dark:hover:bg-amber-500/20",
+    icon: "text-amber-500 dark:text-amber-300",
   },
 };
 
@@ -155,7 +120,7 @@ const FILTER_TABS: { key: FilterTab; label: string }[] = [
 // Sort options
 // ============================================================
 
-type SortKey = "recent" | "unread" | "name";
+
 
 const SORT_OPTIONS: { value: SortKey; label: string }[] = [
   { value: "recent", label: msg("Most Recent") },
@@ -170,7 +135,7 @@ const SORT_OPTIONS: { value: SortKey; label: string }[] = [
 export const ChatPage: React.FC = () => {
   const { user } = useAuth();
   const { chatId: urlChatId } = useParams<{ chatId?: string }>();
-  const { data: chats, isLoading } = useChats();
+  const { data: chats, isLoading, isError, refetch, isFetching } = useChats();
   const location = useLocation();
   const navigate = useNavigate();
   const reduced = useReducedMotion();
@@ -188,6 +153,7 @@ export const ChatPage: React.FC = () => {
   const queryClient = useQueryClient();
   const [filterTab, setFilterTab] = useState<FilterTab>("all");
   const [sortKey, setSortKey] = useState<SortKey>("recent");
+  const [markingRead, setMarkingRead] = useState(false);
   const [showSortMenu, setShowSortMenu] = useState(false);
   const [showPrivacy, setShowPrivacy] = useState(false);
 
@@ -234,32 +200,11 @@ export const ChatPage: React.FC = () => {
     [chats],
   );
 
-  const onlineCount = useMemo(
-    () =>
-      (chats || []).filter((c) =>
-        c.participants?.some((p) => p.isOnline),
-      ).length,
-    [chats],
+  const online = useMemo(() => onlineContacts(chats ?? [], user?.id), [chats, user?.id]);
+  const searchFiltered = useMemo(
+    () => searchInbox(chats ?? [], searchQuery, user?.id),
+    [chats, searchQuery, user?.id],
   );
-
-  // ----------------------------------------------------------
-  // Filter by search query
-  // ----------------------------------------------------------
-  const searchFiltered = useMemo(() => {
-    if (!chats) return [];
-    if (!searchQuery.trim()) return chats;
-    const q = searchQuery.toLowerCase();
-    return chats.filter((chat) => {
-      if (chat.name?.toLowerCase().includes(q)) return true;
-      if (chat.type === "PRIVATE") {
-        const other = chat.participants?.find(
-          (p) => p.userId !== user?.id,
-        );
-        if (other?.user?.name?.toLowerCase().includes(q)) return true;
-      }
-      return false;
-    });
-  }, [chats, searchQuery, user?.id]);
 
   // ----------------------------------------------------------
   // Apply filter tab
@@ -283,25 +228,10 @@ export const ChatPage: React.FC = () => {
   // ----------------------------------------------------------
   // Sort
   // ----------------------------------------------------------
-  const sorted = useMemo(() => {
-    const arr = [...tabFiltered];
-    if (sortKey === "name") {
-      arr.sort((a, b) =>
-        (a.name || "").localeCompare(b.name || ""),
-      );
-    } else if (sortKey === "unread") {
-      arr.sort(
-        (a, b) => (b.unreadCount || 0) - (a.unreadCount || 0),
-      );
-    } else {
-      arr.sort((a, b) => {
-        const ta = a.lastMessageAt ? new Date(a.lastMessageAt).getTime() : 0;
-        const tb = b.lastMessageAt ? new Date(b.lastMessageAt).getTime() : 0;
-        return tb - ta;
-      });
-    }
-    return arr;
-  }, [tabFiltered, sortKey]);
+  const sorted = useMemo(
+    () => sortInbox(tabFiltered, sortKey, user?.id),
+    [tabFiltered, sortKey, user?.id],
+  );
 
   // ----------------------------------------------------------
   // Split into pinned + recent
@@ -345,15 +275,17 @@ export const ChatPage: React.FC = () => {
   }, [notificationsEnabled]);
 
   const handleMarkAllRead = useCallback(async () => {
+    if (markingRead) return;
+    setMarkingRead(true);
     const unread = (chats || []).filter((c) => (c.unreadCount || 0) > 0);
     const results = await Promise.allSettled(unread.map((c) => chatApi.markChatRead(c.id)));
-    await queryClient.invalidateQueries({ queryKey: ["chats"] });
+    await queryClient.invalidateQueries({ queryKey: ["chats"] }).finally(() => setMarkingRead(false));
     if (results.some((r) => r.status === "rejected")) {
       toast.error(tr("Some conversations couldn't be marked as read."), { id: "chat-read-all" });
     } else {
       toast.success(tr("Marked all conversations as read"), { id: "chat-read-all", duration: 1500 });
     }
-  }, [chats, queryClient]);
+  }, [chats, queryClient, markingRead]);
 
   // ----------------------------------------------------------
   // Quick actions — now with static color map
@@ -365,12 +297,6 @@ export const ChatPage: React.FC = () => {
     color: ActionColor;
   }[] = [
     {
-      icon: User,
-      label: msg("New Chat"),
-      action: handleCreateNewChat,
-      color: "indigo",
-    },
-    {
       icon: Users,
       label: msg("New Group"),
       action: () => navigate("/chat/new?group=1"),
@@ -378,7 +304,7 @@ export const ChatPage: React.FC = () => {
     },
     {
       icon: Hash,
-      label: msg("Join Channel"),
+      label: msg("Channels"),
       action: () => navigate("/communities"),
       color: "pink",
     },
@@ -411,10 +337,12 @@ export const ChatPage: React.FC = () => {
     };
 
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || e.repeat || e.altKey || showPrivacy) return;
+      if (!searchInputRef.current?.getClientRects().length) return;
       const mod = e.ctrlKey || e.metaKey;
 
       // Cmd/Ctrl+K → focus search
-      if (mod && e.key.toLowerCase() === "k") {
+      if ((mod && e.key.toLowerCase() === "k") || (!mod && e.key === "/" && !isTypingTarget(e.target))) {
         e.preventDefault();
         searchInputRef.current?.focus();
         return;
@@ -422,6 +350,11 @@ export const ChatPage: React.FC = () => {
 
       // Esc → clear search or blur
       if (e.key === "Escape") {
+        if (showSortMenu) {
+          setShowSortMenu(false);
+          sortMenuRef.current?.querySelector("button")?.focus();
+          return;
+        }
         if (document.activeElement === searchInputRef.current) {
           if (searchQuery) {
             setSearchQuery("");
@@ -457,7 +390,7 @@ export const ChatPage: React.FC = () => {
 
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [handleCreateNewChat, searchQuery]);
+  }, [handleCreateNewChat, searchQuery, showPrivacy, showSortMenu]);
 
   // Close sort menu on outside click
   useEffect(() => {
@@ -475,16 +408,15 @@ export const ChatPage: React.FC = () => {
   // Filter tab counts
   // ----------------------------------------------------------
   const tabCounts = useMemo(() => {
-    if (!chats) return { all: 0, unread: 0, groups: 0, direct: 0, archived: 0 };
-    const active = chats.filter((c) => !c.isArchived);
+    const active = searchFiltered.filter((c) => !c.isArchived);
     return {
       all: active.length,
       unread: active.filter((c) => (c.unreadCount || 0) > 0).length,
       groups: active.filter((c) => c.type === "GROUP").length,
       direct: active.filter((c) => c.type === "PRIVATE").length,
-      archived: chats.length - active.length,
+      archived: searchFiltered.length - active.length,
     };
-  }, [chats]);
+  }, [searchFiltered]);
 
   if (isLoading) return <ChatPageSkeleton />;
 
@@ -492,51 +424,29 @@ export const ChatPage: React.FC = () => {
     <motion.div
       initial={reduced ? false : { opacity: 0 }}
       animate={{ opacity: 1 }}
-      className="min-h-[calc(100vh-64px)] bg-gradient-to-br from-slate-50 via-slate-50/80 to-indigo-50/30 p-3 sm:p-4 lg:p-6 dark:from-canvas dark:via-canvas dark:to-indigo-950/20"
+      className="h-[calc(100dvh-64px)] min-h-0 bg-slate-50 md:p-3 dark:bg-canvas"
     >
-      <div className="max-w-7xl mx-auto h-[calc(100vh-80px)] min-h-[500px] bg-white/80 backdrop-blur-xl rounded-3xl border border-white/20 shadow-2xl shadow-indigo-500/5 overflow-hidden flex flex-col md:flex-row dark:bg-white/5 dark:border-white/10 dark:shadow-black/40">
+      <div className="max-w-[1440px] mx-auto h-full min-h-0 bg-white md:rounded-2xl md:border border-slate-200 shadow-sm overflow-hidden flex flex-col md:flex-row dark:bg-white/5 dark:border-white/10 dark:shadow-black/40">
         {/* =================================================
             SIDEBAR
         ================================================== */}
         <motion.div
           layout
-          className={`w-full md:w-80 lg:w-96 border-b md:border-b-0 md:border-r border-slate-200/50 bg-white/50 backdrop-blur-sm flex flex-col shrink-0 transition-all ${
+          className={`w-full md:w-[21rem] lg:w-96 border-b md:border-b-0 md:border-r border-slate-200/50 bg-white/50 backdrop-blur-sm flex-col shrink-0 transition-all ${
             hasSelection ? "hidden md:flex" : "flex"
           } h-full dark:border-white/5 dark:bg-white/[0.02]`}
         >
           {/* Sidebar Header */}
-          <div className="p-5 border-b border-slate-200/50 flex items-center justify-between gap-3 dark:border-white/5">
+          <div className="px-4 py-3 flex items-center justify-between gap-2 dark:border-white/5">
             <motion.div
               whileHover={reduced ? undefined : { scale: 1.02 }}
               className="flex items-center gap-3 min-w-0"
             >
-              <div className="relative">
-                <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white flex items-center justify-center shadow-md shadow-indigo-500/15">
-                  <MessageSquare className="w-5 h-5" />
-                </div>
-                {notificationsEnabled && (
-                  <motion.div
-                    animate={
-                      reduced
-                        ? undefined
-                        : { scale: [1, 1.2, 1] }
-                    }
-                    transition={{
-                      duration: 2,
-                      repeat: Infinity,
-                      ease: "easeInOut",
-                    }}
-                    className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-emerald-500 border-2 border-white dark:border-canvas"
-                  />
-                )}
-              </div>
               <div className="min-w-0">
-                <h1 className="text-lg font-bold text-slate-800 truncate flex items-center gap-2 dark:text-slate-100">
-                  {tr("Messages")}<Sparkles className="w-3.5 h-3.5 text-indigo-400 dark:text-indigo-300" />
-                </h1>
-                <p className="text-[11px] font-medium text-slate-400 flex items-center gap-1.5 dark:text-slate-500">
-                  <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                  {sorted.length} {" "}{tr("active conversation")}{sorted.length !== 1 ? "s" : ""}
+                <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">{tr("Messages")}</h1>
+                <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300" role="status">
+                  {searchQuery.trim() ? (sorted.length === 1 ? tr("1 result") : tr("{count} results", { count: sorted.length })) :
+                    tr("{count} unread", { count: tabCounts.unread })}
                 </p>
               </div>
             </motion.div>
@@ -547,6 +457,8 @@ export const ChatPage: React.FC = () => {
                   whileHover={reduced ? undefined : { scale: 1.05 }}
                   whileTap={reduced ? undefined : { scale: 0.9 }}
                   type="button"
+                  disabled={markingRead}
+                  aria-busy={markingRead}
                   onClick={() => void handleMarkAllRead()}
                   className="p-2.5 rounded-xl text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 transition-all dark:hover:text-emerald-400 dark:hover:bg-emerald-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60"
                   title={tr("Mark all as read")}
@@ -603,6 +515,17 @@ export const ChatPage: React.FC = () => {
               <input
                 ref={searchInputRef}
                 type="text"
+                aria-label={tr("Search conversations")}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing && !e.repeat && searchQuery.trim()) {
+                    const first = pinnedChats[0] ?? recentChats[0];
+                    if (first) {
+                      e.preventDefault();
+                      e.currentTarget.blur();
+                      handleSelectChat(first.id);
+                    }
+                  }
+                }}
                 placeholder={tr("Search conversations…")}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -615,7 +538,7 @@ export const ChatPage: React.FC = () => {
                 <kbd
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-mono px-1.5 py-0.5 rounded border border-slate-200 bg-slate-50 text-slate-400 pointer-events-none dark:border-white/10 dark:bg-white/5 dark:text-slate-500"
                 >
-                  ⌘K
+                  /
                 </kbd>
               )}
               {searchQuery && (
@@ -624,7 +547,7 @@ export const ChatPage: React.FC = () => {
                   animate={{ opacity: 1, scale: 1 }}
                   exit={{ opacity: 0, scale: 0.8 }}
                   type="button"
-                  onClick={() => setSearchQuery("")}
+                  onClick={() => { setSearchQuery(""); searchInputRef.current?.focus(); }}
                   className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-100 transition-colors dark:hover:text-slate-200 dark:hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60"
                   aria-label={tr("Clear search")}
                 >
@@ -637,8 +560,8 @@ export const ChatPage: React.FC = () => {
           {/* Filter Tabs */}
           <div className="px-3 py-2 border-b border-slate-200/50 dark:border-white/5">
             <div
-              className="flex items-center gap-1 bg-slate-100/80 dark:bg-white/5 rounded-xl p-1"
-              role="tablist"
+              className="flex flex-wrap items-center gap-1 bg-slate-100/80 dark:bg-white/5 rounded-xl p-1"
+              role="group"
               aria-label={tr("Filter conversations")}
             >
               {FILTER_TABS.map((tab) => {
@@ -647,11 +570,10 @@ export const ChatPage: React.FC = () => {
                 return (
                   <button
                     key={tab.key}
-                    role="tab"
-                    aria-selected={isActive}
+                    aria-pressed={isActive}
                     type="button"
                     onClick={() => setFilterTab(tab.key)}
-                    className="relative flex-1 px-2 py-1.5 rounded-lg text-[11px] font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60"
+                    className="relative grow px-1 py-2 rounded-lg text-xs text-slate-600 dark:text-slate-300 font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60"
                     style={{
                       color: isActive
                         ? "#fff"
@@ -672,11 +594,11 @@ export const ChatPage: React.FC = () => {
                     <span
                       className="relative z-10 flex items-center justify-center gap-1"
                       style={{
-                        color: isActive ? "#fff" : "rgb(148,163,184)",
+                        color: isActive ? "#fff" : "inherit",
                       }}
                     >
                       {tr(tab.label)}
-                      {count > 0 && (
+                      {count > 0 && isActive && (
                         <span
                           className={`text-[9px] tabular-nums px-1 rounded-full ${
                             isActive
@@ -695,8 +617,8 @@ export const ChatPage: React.FC = () => {
           </div>
 
           {/* Quick Actions + Sort */}
-          <div className="px-3 py-2 border-b border-slate-200/50 flex items-center justify-between gap-2 dark:border-white/5">
-            <div className="flex items-center gap-1 overflow-x-auto">
+          <div className="px-3 py-2 border-b border-slate-200/50 flex items-center justify-between gap-1 dark:border-white/5">
+            <div className="flex flex-wrap items-center gap-1">
               {quickActions.map((action, index) => {
                 const styles = ACTION_STYLES[action.color];
                 const Icon = action.icon;
@@ -710,7 +632,7 @@ export const ChatPage: React.FC = () => {
                     transition={{ delay: index * 0.05 }}
                     type="button"
                     onClick={action.action}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-all shrink-0 ${styles.container} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60`}
+                    className={`flex items-center gap-1 px-1.5 py-2 rounded-lg text-xs font-medium transition-all shrink-0 ${styles.container} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60`}
                   >
                     <Icon className={`w-3.5 h-3.5 ${styles.icon}`} />
                     {tr(action.label)}
@@ -723,14 +645,14 @@ export const ChatPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowSortMenu(!showSortMenu)}
-                className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-medium text-slate-500 hover:bg-slate-100 transition-colors dark:text-slate-400 dark:hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60"
+                className="flex min-h-8 min-w-8 items-center justify-center gap-1 px-1.5 py-2 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 transition-colors dark:text-slate-400 dark:hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60"
+                aria-label={tr("Sort conversations")}
+                aria-expanded={showSortMenu}
                 title={tr("Sort conversations")}
               >
-                <span className="hidden sm:inline">
-                  {tr(SORT_OPTIONS.find((s) => s.value === sortKey)?.label)}
-                </span>
+                <span className="max-[349px]:sr-only">{tr("Sort")}</span>
                 <ChevronDown
-                  className={`w-3 h-3 transition-transform ${showSortMenu ? "rotate-180" : ""}`}
+                  className={`w-4 h-4 transition-transform ${showSortMenu ? "rotate-180" : ""}`}
                 />
               </button>
               <AnimatePresence>
@@ -769,7 +691,15 @@ export const ChatPage: React.FC = () => {
           </div>
 
           {/* Chat List */}
-          <div className="flex-1 overflow-y-auto custom-scrollbar">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain custom-scrollbar">
+            {isError && (
+              <div role="alert" className="m-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100">
+                <p>{tr("Couldn’t refresh conversations.")}</p>
+                <button disabled={isFetching} onClick={() => void refetch()} className="mt-2 font-semibold underline">
+                  {isFetching ? tr("Retrying…") : tr("Try again")}
+                </button>
+              </div>
+            )}
             {sorted.length > 0 ? (
               <LayoutGroup>
                 {/* Pinned Chats */}
@@ -777,15 +707,16 @@ export const ChatPage: React.FC = () => {
                   <div className="py-2">
                     <div className="px-4 py-1.5 flex items-center gap-2">
                       <Pin className="w-3 h-3 text-slate-400 dark:text-slate-500" />
-                      <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-300">
                         {tr("Pinned")}</span>
-                      <span className="text-[11px] text-slate-300 dark:text-slate-600">
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
                         {pinnedChats.length}
                       </span>
                     </div>
                     <ChatList
                       chats={pinnedChats}
                       selectedChatId={selectedChatId || undefined}
+                      onlineUserIds={online}
                       onSelectChat={handleSelectChat}
                       isPinned
                     />
@@ -797,19 +728,20 @@ export const ChatPage: React.FC = () => {
                   <div className="py-2">
                     {pinnedChats.length > 0 && (
                       <div className="px-4 py-1.5 flex items-center gap-2">
-                        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                          {tr("Recent")}</span>
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-300">
+                          {tr(sortKey === "recent" ? "Recent" : "Conversations")}</span>
                       </div>
                     )}
                     <ChatList
                       chats={recentChats}
                       selectedChatId={selectedChatId || undefined}
+                      onlineUserIds={online}
                       onSelectChat={handleSelectChat}
                     />
                   </div>
                 )}
               </LayoutGroup>
-            ) : (
+            ) : isError ? null : (
               <div className="p-8 text-center space-y-4">
                 <motion.div
                   initial={reduced ? false : { scale: 0.8, opacity: 0 }}
@@ -837,6 +769,12 @@ export const ChatPage: React.FC = () => {
                       : tr("Connect with friends and colleagues")}
                   </p>
                 </div>
+                {searchQuery && (
+                  <button className="rounded-lg px-3 py-2 text-sm font-semibold text-indigo-600 dark:text-indigo-300"
+                    onClick={() => { setSearchQuery(""); setFilterTab("all"); searchInputRef.current?.focus(); }}>
+                    {tr("Reset search")}
+                  </button>
+                )}
                 {!searchQuery && filterTab === "all" && (
                   <motion.button
                     whileHover={reduced ? undefined : { scale: 1.05 }}
@@ -909,7 +847,7 @@ export const ChatPage: React.FC = () => {
                 whileTap={reduced ? undefined : { scale: 0.9 }}
                 type="button"
                 onClick={() =>
-                  toast.info(tr("Keyboard shortcuts: ⌘K search · N new chat · [/] cycle filters · Esc clear"))
+                  toast.info(tr("Press / to search, N for a new chat, [ or ] to switch filters and Esc to clear."))
                 }
                 className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors dark:hover:text-slate-200 dark:hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60"
                 title={tr("Keyboard shortcuts")}
@@ -929,7 +867,7 @@ export const ChatPage: React.FC = () => {
         ================================================== */}
         <motion.div
           layout
-          className={`flex-1 bg-gradient-to-br from-slate-50/30 to-indigo-50/20 flex flex-col h-full ${
+          className={`flex-1 min-w-0 min-h-0 bg-gradient-to-br from-slate-50/30 to-indigo-50/20 flex-col h-full ${
             !hasSelection ? "hidden md:flex" : "flex"
           } dark:from-white/[0.02] dark:to-indigo-950/10`}
         >
@@ -940,16 +878,6 @@ export const ChatPage: React.FC = () => {
               transition={{ type: "spring", damping: 25, stiffness: 300 }}
               className="flex flex-col h-full"
             >
-              <div className="md:hidden bg-white/80 backdrop-blur-sm border-b border-slate-200/50 px-4 py-3 flex items-center justify-between dark:bg-white/5 dark:border-white/5">
-                <button
-                  type="button"
-                  onClick={handleBack}
-                  className="flex items-center gap-2 p-2 rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200 transition-all dark:bg-white/10 dark:text-slate-300 dark:hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60"
-                >
-                  <ArrowLeft className="w-4 h-4" />
-                  <span className="text-xs font-bold">{tr("Back")}</span>
-                </button>
-              </div>
               <div className="flex-1 overflow-hidden">
                 <ChatWindow
                   key={selectedChatId}
@@ -965,16 +893,6 @@ export const ChatPage: React.FC = () => {
               transition={{ type: "spring", damping: 25, stiffness: 300 }}
               className="flex flex-col h-full"
             >
-              <div className="md:hidden bg-white/80 backdrop-blur-sm border-b border-slate-200/50 px-4 py-3 flex items-center justify-between dark:bg-white/5 dark:border-white/5">
-                <button
-                  type="button"
-                  onClick={handleBack}
-                  className="flex items-center gap-2 p-2 rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200 transition-all dark:bg-white/10 dark:text-slate-300 dark:hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60"
-                >
-                  <ArrowLeft className="w-4 h-4" />
-                  <span className="text-xs font-bold">{tr("Back")}</span>
-                </button>
-              </div>
               <div className="flex-1 overflow-hidden">
                 <ChatWindow
                   key={selectedCommunityId}
@@ -984,91 +902,38 @@ export const ChatPage: React.FC = () => {
               </div>
             </motion.div>
           ) : (
-            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-6">
-              <motion.div
-                initial={reduced ? false : { scale: 0.8, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                transition={{ type: "spring", damping: 20 }}
-                className="relative"
-              >
-                <div className="w-24 h-24 rounded-3xl bg-gradient-to-br from-indigo-100 to-violet-100 text-indigo-600 flex items-center justify-center shadow-xl shadow-indigo-500/10 dark:from-indigo-500/20 dark:to-violet-500/20 dark:text-indigo-300">
-                  <MessagesSquare className="w-10 h-10" />
+            <div className="flex flex-1 flex-col items-center overflow-y-auto p-6">
+              <section className="my-auto w-full max-w-md py-6">
+                <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-100 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-200">
+                  <MessageSquare className="h-7 w-7" />
                 </div>
-                <motion.div
-                  animate={
-                    reduced
-                      ? undefined
-                      : { scale: [1, 1.1, 1] }
-                  }
-                  transition={{ duration: 2, repeat: Infinity }}
-                  className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-emerald-500 border-2 border-white shadow-lg dark:border-canvas"
-                />
-              </motion.div>
-
-              <div className="space-y-2 max-w-sm">
-                <h3 className="text-2xl font-bold text-indigo-700 dark:text-indigo-300">
-                  {tr("Welcome to Messages")}</h3>
-                <p className="text-sm text-slate-500 leading-relaxed dark:text-slate-400">
-                  {tr("Select a conversation from the sidebar to start chatting, or create a new one to connect with someone.")}</p>
-              </div>
-
-              <div className="flex flex-col sm:flex-row items-center gap-3">
-                <motion.button
-                  whileHover={reduced ? undefined : { scale: 1.05 }}
-                  whileTap={reduced ? undefined : { scale: 0.95 }}
-                  type="button"
-                  onClick={handleCreateNewChat}
-                  className="inline-flex items-center gap-2 px-6 py-3 bg-indigo-600 text-white text-sm font-semibold rounded-2xl shadow-md shadow-indigo-500/15 hover:shadow-indigo-500/40 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60"
-                >
-                  <Plus className="w-4 h-4" />
-                  {tr("New Conversation")}</motion.button>
-
-                <motion.button
-                  whileHover={reduced ? undefined : { scale: 1.05 }}
-                  whileTap={reduced ? undefined : { scale: 0.95 }}
-                  type="button"
-                  onClick={() => navigate("/communities")}
-                  className="inline-flex items-center gap-2 px-6 py-3 bg-white border border-slate-200 text-slate-700 text-sm font-semibold rounded-2xl hover:border-slate-300 hover:shadow-md transition-all dark:bg-white/5 dark:border-white/10 dark:text-slate-200 dark:hover:border-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60"
-                >
-                  <Users className="w-4 h-4" />
-                  {tr("Explore Communities")}</motion.button>
-              </div>
-
-              {/* Quick Stats — now with real counts */}
-              <div className="flex items-center gap-6 pt-4">
-                <div className="text-center">
-                  <p className="text-lg font-bold text-slate-800 dark:text-slate-100">
-                    {sorted.length}
-                  </p>
-                  <p className="text-[11px] font-medium text-slate-400 dark:text-slate-500">
-                    {tr("Chats")}</p>
+                <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+                  {tr("Continue a conversation")}
+                </h2>
+                <p className="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-300">
+                  {tr("Choose a chat or start a new one. Press / to search by name.")}
+                </p>
+                <button onClick={handleCreateNewChat} className="mt-5 inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white hover:bg-indigo-700">
+                  <Plus className="h-4 w-4" />{tr("New conversation")}
+                </button>
+                <div className="mt-8 divide-y divide-slate-200 border-y border-slate-200 dark:divide-white/10 dark:border-white/10">
+                  {([
+                    ["unread", tr("Unread"), tabCounts.unread],
+                    ["direct", tr("Direct messages"), tabCounts.direct],
+                    ["groups", tr("Groups"), tabCounts.groups],
+                  ] as const).map(([key, label, count]) => (
+                    <button key={key} onClick={() => setFilterTab(key)} aria-pressed={filterTab === key}
+                      className="flex w-full items-center justify-between rounded-lg px-3 py-3 text-sm font-medium text-slate-700 hover:bg-indigo-50 aria-pressed:bg-indigo-50 aria-pressed:text-indigo-700 dark:text-slate-200 dark:hover:bg-white/5 dark:aria-pressed:bg-indigo-500/20 dark:aria-pressed:text-indigo-200">
+                      {label}<span className="font-semibold tabular-nums">{count}</span>
+                    </button>
+                  ))}
                 </div>
-                <div className="w-px h-8 bg-slate-200 dark:bg-white/10" />
-                <div className="text-center">
-                  <p className="text-lg font-bold text-emerald-600 dark:text-emerald-400">
-                    {onlineCount}
-                  </p>
-                  <p className="text-[11px] font-medium text-slate-400 dark:text-slate-500">
-                    {tr("Online")}</p>
-                </div>
-                <div className="w-px h-8 bg-slate-200 dark:bg-white/10" />
-                <div className="text-center">
-                  <p className="text-lg font-bold text-indigo-600 dark:text-indigo-400">
-                    {unreadCount}
-                  </p>
-                  <p className="text-[11px] font-medium text-slate-400 dark:text-slate-500">
-                    {tr("Unread")}</p>
-                </div>
-              </div>
+              </section>
             </div>
           )}
         </motion.div>
       </div>
 
-      {/* Keyboard shortcuts hint */}
-      <div className="fixed bottom-3 right-4 z-20 hidden md:flex items-center gap-2 text-[9px] px-3 py-1.5 rounded-full border pointer-events-none bg-white/80 backdrop-blur border-slate-200/60 text-slate-400 dark:bg-canvas/80 dark:border-white/10 dark:text-slate-500">
-        <kbd className="font-mono">⌘K</kbd> {" "}{tr("search ·")}<kbd className="font-mono">N</kbd> {" "}{tr("new ·")}<kbd className="font-mono">[</kbd>
-        <kbd className="font-mono">]</kbd> {" "}{tr("filters ·")}<kbd className="font-mono">Esc</kbd> {" "}{tr("clear")}</div>
     </motion.div>
   );
 };

@@ -33,7 +33,7 @@ export const RandomCallPage = () => {
   const extras = useCallExtras({
     getSocket: rc.getSocket,
     connected: rc.connected,
-    callId: rc.call?.callId ?? null,
+    callId: rc.call?.callId ?? rc.ended?.callId ?? null,
     inCall,
     muted: rc.muted,
   });
@@ -65,11 +65,10 @@ export const RandomCallPage = () => {
   }, [rc.phase]);
 
   useEffect(() => {
-    if (rc.error && rc.error.code !== "MEDIA") toast.error(rc.error.message);
-    else if (rc.error) toast.error(rc.error.message);
-    if (rc.error) rc.clearError();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rc.error]);
+    if (!rc.error) return;
+    toast.error(tr(rc.error.message));
+    rc.clearError();
+  }, [rc.error, rc.clearError]);
 
   const start = (prefs: Parameters<typeof rc.join>[0]) => {
     setLastPrefs(prefs);
@@ -98,7 +97,7 @@ export const RandomCallPage = () => {
   };
 
   return (
-    <div className="relative min-h-screen overflow-x-hidden font-sans" style={{ background: COLORS.void }}>
+    <div className="relative min-h-screen overflow-x-clip font-sans" style={{ background: COLORS.void }}>
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-x-0 top-0 h-[520px]"
@@ -117,7 +116,17 @@ export const RandomCallPage = () => {
             {tr("Voice rooms")}</button>
         )}
 
-        {rc.phase === "loading" && (
+        {((rc.phase === "loading" && rc.loadingSlow) ||
+          (!rc.connected && ["setup", "searching", "in-call", "timeout"].includes(rc.phase))) && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-sm"
+            style={{ background: COLORS.surface, borderColor: COLORS.borderLight, color: COLORS.textPrimary }}>
+            <span role="status">{tr("Reconnecting to the call service…")}</span>
+            <button onClick={rc.reconnect} className="rounded-full px-4 py-2 font-semibold"
+              style={{ background: COLORS.spotlight, color: COLORS.void }}>{tr("Retry now")}</button>
+          </div>
+        )}
+
+        {rc.phase === "loading" && !rc.loadingSlow && (
           <p className="py-24 text-center text-sm" style={{ color: COLORS.textMuted }} role="status">
             {tr("Getting ready...")}</p>
         )}
@@ -144,7 +153,7 @@ export const RandomCallPage = () => {
 
         {rc.phase === "timeout" && (
           <TimeoutScreen
-            onRetry={() => lastPrefs && rc.join(lastPrefs)}
+            onRetry={() => lastPrefs ? rc.join(lastPrefs) : rc.reset()}
             onRooms={() => navigate("/voice")}
             onBack={rc.reset}
           />
@@ -162,6 +171,10 @@ export const RandomCallPage = () => {
             drawing={rc.drawing}
             muted={rc.muted}
             micError={rc.micError}
+            micBusy={rc.micBusy}
+            playbackBlocked={rc.playbackBlocked}
+            onStartAudio={rc.startAudio}
+            onRetryAudio={rc.retryAudio}
             meSpeaking={rc.meSpeaking}
             partnerSpeaking={rc.partnerSpeaking}
             talk={rc.talk}

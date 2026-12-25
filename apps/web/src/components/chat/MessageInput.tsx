@@ -57,7 +57,7 @@ interface MessageInputProps {
      * Photos/videos: view-once, or several sent together as an album.
      */
     extra?: SendExtra,
-  ) => void;
+  ) => void | Promise<boolean | void>;
   /** Unsent text is kept per chat under this key */
   draftKey?: string;
   /** Group members for @mention suggestions */
@@ -165,7 +165,9 @@ export const MessageInput = forwardRef<MessageInputHandle, MessageInputProps>(fu
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [showAttachmentMenu, setShowAttachmentMenu] = useState(false);
   const [showStickers, setShowStickers] = useState(false);
-  const [isTypingState, setIsTypingState] = useState(false);
+  const typing = useRef(false);
+  const sending = useRef(false);
+  const [sendingMessage, setSendingMessage] = useState(false);
   const [isFocused, setIsFocused] = useState(false);
 
   const [isRecording, setIsRecording] = useState(false);
@@ -221,6 +223,7 @@ export const MessageInput = forwardRef<MessageInputHandle, MessageInputProps>(fu
   // and leaving the chat meanwhile must not leave the microphone on
   const micStartingRef = useRef(false);
   const unmountedRef = useRef(false);
+  const voiceDraft = useRef<Blob | null>(null);
 
   const stopTracks = () => {
     streamRef.current?.getTracks().forEach((t) => t.stop());
@@ -374,6 +377,8 @@ export const MessageInput = forwardRef<MessageInputHandle, MessageInputProps>(fu
         const blobType = mediaRecorder.mimeType || mime || "audio/webm";
         const blob = new Blob(audioChunksRef.current, { type: blobType });
 
+        if (unmountedRef.current) return;
+        voiceDraft.current = blob;
         setRecordingBlob(blob);
         setRecordingDuration(0);
         recordingDurationRef.current = 0;
@@ -399,9 +404,10 @@ export const MessageInput = forwardRef<MessageInputHandle, MessageInputProps>(fu
         // still tap Send → handleSend re-tries the upload.
         const uploadedUrl = await uploadVoiceToCloudinary(blob, dur);
 
+        if (unmountedRef.current || voiceDraft.current !== blob) return;
         if (uploadedUrl) {
           setMediaPreview((prev) =>
-            prev ? { ...prev, url: uploadedUrl } : null,
+            prev?.url === url ? { ...prev, url: uploadedUrl } : prev,
           );
           setPreviewAudioUrl((prev) => {
             if (prev && prev.startsWith("blob:")) URL.revokeObjectURL(prev);
@@ -460,6 +466,7 @@ export const MessageInput = forwardRef<MessageInputHandle, MessageInputProps>(fu
   }, [isRecording, startRecording, stopRecording]);
 
   const discardRecording = useCallback(() => {
+    voiceDraft.current = null;
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.currentTime = 0;
@@ -605,27 +612,29 @@ export const MessageInput = forwardRef<MessageInputHandle, MessageInputProps>(fu
   }, [content]);
 
   const stopTyping = useCallback(() => {
-    if (isTypingState) {
-      setIsTypingState(false);
-      onTyping?.(false);
-    }
-  }, [isTypingState, onTyping]);
+    if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+    if (!typing.current) return;
+    typing.current = false;
+    onTyping?.(false);
+  }, [onTyping]);
+
+  useEffect(() => stopTyping, [stopTyping]);
 
   const handleTyping = useCallback(
     (value: string) => {
       setContent(value);
-      if (value.trim().length > 0) {
-        if (!isTypingState) {
-          setIsTypingState(true);
-          onTyping?.(true);
-        }
-        if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
-        typingTimeoutRef.current = setTimeout(() => stopTyping(), 2000);
-      } else {
+      if (!value.trim() || editingMessage) {
         stopTyping();
+        return;
       }
+      if (!typing.current) {
+        typing.current = true;
+        onTyping?.(true);
+      }
+      if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+      typingTimeoutRef.current = setTimeout(stopTyping, 2000);
     },
-    [isTypingState, onTyping, stopTyping],
+    [editingMessage, onTyping, stopTyping],
   );
 
   const handleCancelEdit = useCallback(() => {
@@ -636,50 +645,42 @@ export const MessageInput = forwardRef<MessageInputHandle, MessageInputProps>(fu
     onCancelEdit?.();
   }, [onCancelEdit]);
 
-  const handleSend = useCallback(() => {
+  // Keep the draft and attachments until the transport accepts the submission.
+  const submit = useCallback(async (...args: Parameters<typeof onSend>) => {
+    if (sending.current) return false;
+    sending.current = true;
+    setSendingMessage(true);
+    try {
+      return (await onSend(...args)) !== false;
+    } catch {
+      toast.error(tr("Failed to send message"));
+      return false;
+    } finally {
+      sending.current = false;
+      setSendingMessage(false);
+    }
+  }, [onSend]);
+
+  const handleSend = useCallback(async () => {
+    if (sending.current || isUploadingVoice || isRecording || isSelectionMode) return;
     // ── Voice message branch ─────────────────────────────────
     if (mediaPreview?.type === "audio") {
       const audioUrl = mediaPreview.url;
 
-      // Case A: still a local blob → upload then send
+      const duration = Math.max(1, Math.round(audioDuration || recordingDurationRef.current || 1));
+      let url = audioUrl;
       if (audioUrl.startsWith("blob:")) {
-        if (!recordingBlob) {
-          toast.error(tr("Voice is still processing…"));
+        if (!recordingBlob) return;
+        const uploaded = await uploadVoiceToCloudinary(recordingBlob, duration);
+        if (unmountedRef.current || voiceDraft.current !== recordingBlob) return;
+        if (!uploaded) {
+          toast.error(tr("Failed to upload voice. Please try again."));
           return;
         }
-        const dur = Math.max(
-          1,
-          Math.floor(audioDuration || recordingDurationRef.current || 1),
-        );
-        // Don't gate the button on upload state — just fire-and-forget.
-        uploadVoiceToCloudinary(recordingBlob, dur)
-          .then((url) => {
-            if (url) {
-              onSend("🎤 Voice message", "VOICE_NOTE", url, url, { duration: dur });
-              toast.success(tr("🎙️ Voice message sent!"));
-              discardRecording();
-              setContent("");
-              setFileAttachment(null);
-              setShowAttachmentMenu(false);
-              setShowEmojiPicker(false);
-              stopTyping();
-            } else {
-              toast.error(tr("Failed to upload voice. Please try again."));
-            }
-          })
-          .catch(() => {
-            toast.error(tr("Failed to upload voice. Please try again."));
-          });
-        return;
+        url = uploaded;
       }
-
-      // Case B: already uploaded → send immediately
-      if (audioUrl.startsWith("http")) {
-        const dur = Math.max(
-          1,
-          Math.round(audioDuration || recordingDurationRef.current || 1),
-        );
-        onSend("🎤 Voice message", "VOICE_NOTE", audioUrl, audioUrl, { duration: dur });
+      if (url.startsWith("http")) {
+        if (!(await submit("🎤 Voice message", "VOICE_NOTE", url, url, { duration }))) return;
         toast.success(tr("🎙️ Voice message sent!"));
         discardRecording();
         setContent("");
@@ -714,13 +715,13 @@ export const MessageInput = forwardRef<MessageInputHandle, MessageInputProps>(fu
         size: a.file.size,
       }));
       const first = attachments[0];
-      onSend(
+      if (!(await submit(
         content.trim(),
         first.type,
         first.url,
         first.url,
         attachments.length > 1 ? { attachments } : { isViewOnce: viewOnce },
-      );
+      ))) return;
       album.forEach((a) => URL.revokeObjectURL(a.localUrl));
       setAlbum([]);
       setViewOnce(false);
@@ -760,7 +761,7 @@ export const MessageInput = forwardRef<MessageInputHandle, MessageInputProps>(fu
       mediaUrl = fileAttachment.url;
     }
 
-    onSend(
+    if (!(await submit(
       content.trim(),
       messageType,
       mediaUrl,
@@ -774,7 +775,8 @@ export const MessageInput = forwardRef<MessageInputHandle, MessageInputProps>(fu
         : messageType === "IMAGE" || messageType === "VIDEO"
           ? { isViewOnce: viewOnce }
           : undefined,
-    );
+    ))) return;
+    if (editingMessage) return;
     setViewOnce(false);
 
     setContent("");
@@ -792,7 +794,11 @@ export const MessageInput = forwardRef<MessageInputHandle, MessageInputProps>(fu
     isUploading,
     recordingBlob,
     audioDuration,
-    onSend,
+    submit,
+    isUploadingVoice,
+    isRecording,
+    isSelectionMode,
+    editingMessage,
     uploadVoiceToCloudinary,
     discardRecording,
     stopTyping,
@@ -802,6 +808,11 @@ export const MessageInput = forwardRef<MessageInputHandle, MessageInputProps>(fu
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+      if (e.defaultPrevented || e.nativeEvent.isComposing || e.keyCode === 229) return;
+      if (e.key === "Enter" && e.repeat && !e.shiftKey) {
+        e.preventDefault();
+        return;
+      }
       // @mention suggestions take the arrow keys, Enter and Tab while open
       if (mentionMatches.length) {
         if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -892,6 +903,7 @@ export const MessageInput = forwardRef<MessageInputHandle, MessageInputProps>(fu
 
         const uploadedUrl = await uploadToCloudinary(file, type, setUploadProgress);
 
+        if (unmountedRef.current) return;
         if (uploadedUrl) {
           if (type === "audio") {
             setMediaPreview({ url: uploadedUrl, type: "audio", name: file.name });
@@ -1046,6 +1058,8 @@ export const MessageInput = forwardRef<MessageInputHandle, MessageInputProps>(fu
   const hasVoice = mediaPreview?.type === "audio" || !!recordingBlob;
   const canSend =
     (content.trim() || mediaPreview || fileAttachment || hasVoice || album.length > 0) &&
+    !sendingMessage &&
+    !isUploadingVoice &&
     !isUploading &&
     !isRecording &&
     !isSelectionMode;
@@ -1595,6 +1609,8 @@ export const MessageInput = forwardRef<MessageInputHandle, MessageInputProps>(fu
         <textarea
           ref={textareaRef}
           value={content}
+          readOnly={sendingMessage}
+          aria-label={isEditMode ? tr("Edit message") : tr("Type a message")}
           onChange={(e) => handleTyping(e.target.value)}
           onPaste={(e) => {
             // Paste screenshots, photos or files straight into the chat
@@ -1605,7 +1621,7 @@ export const MessageInput = forwardRef<MessageInputHandle, MessageInputProps>(fu
           }}
           onKeyDown={handleKeyDown}
           onFocus={() => setIsFocused(true)}
-          onBlur={() => setIsFocused(false)}
+          onBlur={() => { setIsFocused(false); stopTyping(); }}
           placeholder={
             isEditMode
               ? tr("Edit your message… (Esc to cancel)")
@@ -1708,7 +1724,7 @@ export const MessageInput = forwardRef<MessageInputHandle, MessageInputProps>(fu
             }`}
             title={isEditMode ? tr("Save changes") : tr("Send message")}
           >
-            {isUploading || isUploadingVoice ? (
+            {sendingMessage || isUploading || isUploadingVoice ? (
               <Loader2 className="w-5 h-5 animate-spin" />
             ) : isEditMode ? (
               <Check className="w-5 h-5" />

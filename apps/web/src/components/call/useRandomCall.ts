@@ -6,7 +6,6 @@ import {
   RoomEvent,
   Track,
   type RemoteTrack,
-  type RemoteAudioTrack,
 } from "livekit-client";
 import { ensureFreshSession } from "../../lib/api/client";
 import { speechRoomOptions } from "../../lib/voiceAudio";
@@ -90,6 +89,14 @@ const TALK_TICK_MS = 250;
 /** Nobody speaking for this long counts as an awkward silence */
 const SILENCE_MS = 12_000;
 
+function releaseAudio(track: RemoteTrack, element: HTMLMediaElement) {
+  element.muted = true;
+  element.pause();
+  track.detach(element);
+  element.srcObject = null;
+  element.remove();
+}
+
 export function useRandomCall() {
   const [phase, setPhase] = useState<CallPhase>("loading");
   const [status, setStatus] = useState<CallStatus | null>(null);
@@ -107,13 +114,20 @@ export function useRandomCall() {
   const [partnerWantsExtend, setPartnerWantsExtend] = useState(false);
   const [iWantExtend, setIWantExtend] = useState(false);
   const [justExtended, setJustExtended] = useState(false);
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState(true);
+  const [micBusy, setMicBusy] = useState(false);
+  const [playbackBlocked, setPlaybackBlocked] = useState(false);
+  const [loadingSlow, setLoadingSlow] = useState(false);
+  const micBusyRef = useRef(false);
+  const cancelled = useRef(false);
+  const lastEnded = useRef<string | null>(null);
+  const extensionTimer = useRef<number | undefined>(undefined);
   const [micError, setMicError] = useState<string | null>(null);
   const [meSpeaking, setMeSpeaking] = useState(false);
   const [partnerSpeaking, setPartnerSpeaking] = useState(false);
   const [talk, setTalk] = useState({ me: 0, partner: 0 });
   const [silent, setSilent] = useState(false);
-  const [mediaState, setMediaState] = useState<"connecting" | "connected" | "reconnecting">("connecting");
+  const [mediaState, setMediaState] = useState<"connecting" | "connected" | "reconnecting" | "failed">("connecting");
   const [ended, setEnded] = useState<EndedCall | null>(null);
   const [error, setError] = useState<CallError | null>(null);
 
@@ -125,7 +139,7 @@ export function useRandomCall() {
   const lastSpeechRef = useRef(0);
   const speakingRef = useRef({ me: false, partner: false });
   const talkRef = useRef({ me: 0, partner: 0 });
-  const audioElsRef = useRef<HTMLMediaElement[]>([]);
+  const audioElsRef = useRef(new Map<RemoteTrack, HTMLMediaElement>());
   const phaseRef = useRef<CallPhase>("loading");
 
   useEffect(() => {
@@ -133,18 +147,24 @@ export function useRandomCall() {
   }, [phase]);
 
   const teardownMedia = useCallback(() => {
-    for (const el of audioElsRef.current) el.remove();
-    audioElsRef.current = [];
     const room = roomRef.current;
     roomRef.current = null;
+    room?.removeAllListeners();
+    audioElsRef.current.forEach((element, track) => releaseAudio(track, element));
+    audioElsRef.current.clear();
     if (room) void room.disconnect();
+    speakingRef.current = { me: false, partner: false };
+    micBusyRef.current = false;
+    setMicBusy(false);
+    setMuted(true);
+    setPlaybackBlocked(false);
     setMeSpeaking(false);
     setPartnerSpeaking(false);
   }, []);
 
   // ---- LiveKit: join the call's two-person audio room ----
   const connectMedia = useCallback(
-    async (info: ActiveCall) => {
+    async (info: ActiveCall, enableMic: boolean) => {
       teardownMedia();
       setMediaState("connecting");
       setMicError(null);
@@ -153,11 +173,20 @@ export function useRandomCall() {
       roomRef.current = room;
 
       room.on(RoomEvent.TrackSubscribed, (track: RemoteTrack) => {
-        if (track.kind !== Track.Kind.Audio) return;
-        const el = (track as RemoteAudioTrack).attach();
+        if (roomRef.current !== room || track.kind !== Track.Kind.Audio || audioElsRef.current.has(track)) return;
+        const el = track.attach();
         el.style.display = "none";
         document.body.appendChild(el);
-        audioElsRef.current.push(el);
+        audioElsRef.current.set(track, el);
+      });
+      room.on(RoomEvent.TrackUnsubscribed, (track) => {
+        const el = audioElsRef.current.get(track);
+        if (!el) return;
+        audioElsRef.current.delete(track);
+        releaseAudio(track, el);
+      });
+      room.on(RoomEvent.AudioPlaybackStatusChanged, () => {
+        setPlaybackBlocked(!room.canPlaybackAudio);
       });
       room.on(RoomEvent.ActiveSpeakersChanged, (speakers) => {
         const me = speakers.some((s) => s.isLocal);
@@ -170,7 +199,9 @@ export function useRandomCall() {
       room.on(RoomEvent.Reconnecting, () => setMediaState("reconnecting"));
       room.on(RoomEvent.Reconnected, () => setMediaState("connected"));
       room.on(RoomEvent.Disconnected, () => {
-        if (roomRef.current === room) setMediaState("connecting");
+        if (roomRef.current !== room) return;
+        teardownMedia();
+        setMediaState("failed");
       });
 
       try {
@@ -181,29 +212,45 @@ export function useRandomCall() {
           return;
         }
         setMediaState("connected");
+        if (!enableMic) return;
+        micBusyRef.current = true;
+        setMicBusy(true);
         try {
           const support = microphoneSupport();
           if (support !== "ok") throw new MicrophoneUnavailableError(support);
           await room.localParticipant.setMicrophoneEnabled(true);
           // It ended while the browser was asking for the microphone: let go of it again
           if (roomRef.current !== room) void room.disconnect();
+          else setMuted(false);
         } catch (micProblem) {
+          if (roomRef.current !== room) return;
           setMuted(true);
           setMicError(
             isMicrophoneUnavailable(micProblem)
               ? micProblem.message
               : "We could not use your microphone. Allow it in your browser and try again.",
           );
+        } finally {
+          if (roomRef.current === room) {
+            micBusyRef.current = false;
+            setMicBusy(false);
+          }
         }
       } catch {
-        setError({ code: "MEDIA", message: "Could not connect the audio. Check your connection." });
+        if (roomRef.current !== room) return;
+        teardownMedia();
+        setMediaState("failed");
       }
     },
     [teardownMedia],
   );
 
   const startCall = useCallback(
-    (payload: MatchedPayload) => {
+    (payload: MatchedPayload, resumed = false) => {
+      if (payload.callId === lastEnded.current || cancelled.current) {
+        socketRef.current?.emit("rc:end", { callId: payload.callId });
+        return;
+      }
       const info: ActiveCall = {
         callId: payload.callId,
         endsAt: new Date(payload.endsAt).getTime(),
@@ -217,6 +264,15 @@ export function useRandomCall() {
         liveKit: payload.liveKit,
       };
       clockOffsetRef.current = (payload.serverNow ?? Date.now()) - Date.now();
+      if (callRef.current?.callId === info.callId) {
+        // A signaling reconnect must not reopen the microphone or reset the conversation.
+        callRef.current = info;
+        setCall(info);
+        setEndsAt(info.endsAt);
+        setNow(Date.now() + clockOffsetRef.current);
+        if (!roomRef.current) void connectMedia(info, false);
+        return;
+      }
       callRef.current = info;
       startedAtRef.current = Date.now();
       lastSpeechRef.current = Date.now();
@@ -232,15 +288,40 @@ export function useRandomCall() {
       setPartnerWantsExtend(false);
       setIWantExtend(false);
       setJustExtended(false);
-      setMuted(false);
       setSilent(false);
       setEnded(null);
       setError(null);
       setPhase("in-call");
-      void connectMedia(info);
+      void connectMedia(info, !resumed);
     },
     [connectMedia],
   );
+
+  const finish = useCallback((reason: string, endedByYou: boolean) => {
+    const info = callRef.current;
+    if (!info) return;
+    lastEnded.current = info.callId;
+    callRef.current = null;
+    window.clearTimeout(drawTimerRef.current);
+    window.clearTimeout(extensionTimer.current);
+    teardownMedia();
+    setEnded({
+      callId: info.callId, reason, endedByYou,
+      partnerName: info.partner.name, partnerId: info.partner.id,
+      seconds: Math.max(0, Math.round((Date.now() - startedAtRef.current) / 1000)),
+      xp: 0,
+      meTalkSeconds: Math.round(talkRef.current.me),
+      partnerTalkSeconds: Math.round(talkRef.current.partner),
+    });
+    setCall(null);
+    setPhase("ended");
+  }, [teardownMedia]);
+
+  useEffect(() => {
+    if (phase !== "loading") return;
+    const timer = window.setTimeout(() => setLoadingSlow(true), 8000);
+    return () => window.clearTimeout(timer);
+  }, [phase]);
 
   // ---- Socket ----
   useEffect(() => {
@@ -257,26 +338,34 @@ export function useRandomCall() {
     socketRef.current = socket;
 
     socket.on("connect", () => setConnected(true));
-    socket.on("disconnect", () => setConnected(false));
-    socket.on("connect_error", () => setConnected(false));
+    socket.on("disconnect", () => {
+      setConnected(false);
+      setIWantExtend(false);
+    });
+    socket.on("connect_error", () => {
+      setConnected(false);
+      setLoadingSlow(true);
+    });
 
     socket.on("rc:ready", (s: CallStatus) => {
       setStatus(s);
       setWaiting(s.waiting);
-      if (phaseRef.current === "in-call" || phaseRef.current === "connecting") return;
-      setPhase(s.queued ? "searching" : "setup");
+      if (callRef.current) {
+        if (!s.activeCallId) finish("DISCONNECTED", false);
+        return;
+      }
+      if (cancelled.current && s.queued) socket.emit("rc:leave");
+      if (cancelled.current || phaseRef.current === "ended" || phaseRef.current === "timeout") return;
+      setPhase((prev) => prev === "ended" ? prev : s.queued ? "searching" : "setup");
     });
     socket.on("rc:queued", (d: { waiting: number }) => {
       setWaiting(d.waiting);
-      if (phaseRef.current !== "in-call") setPhase((p) => (p === "setup" || p === "timeout" ? "searching" : p));
+      if (!cancelled.current && !callRef.current) setPhase((p) => (p === "setup" || p === "timeout" ? "searching" : p));
     });
-    socket.on("rc:left", () => setPhase("setup"));
-    socket.on("rc:timeout", () => setPhase("timeout"));
-    socket.on("rc:matched", (payload: MatchedPayload) => {
-      setPhase("connecting");
-      startCall(payload);
-    });
-    socket.on("rc:resume", (payload: MatchedPayload) => startCall(payload));
+    socket.on("rc:left", () => setPhase((p) => p === "searching" ? "setup" : p));
+    socket.on("rc:timeout", () => setPhase((p) => p === "searching" ? "timeout" : p));
+    socket.on("rc:matched", (payload: MatchedPayload) => startCall(payload));
+    socket.on("rc:resume", (payload: MatchedPayload) => startCall(payload, true));
     socket.on("rc:card", (d: { callId: string; card: ConversationCard }) => {
       if (callRef.current?.callId !== d.callId || !d.card) return;
       // A card drawn at random may not be in this deck yet: add it, then show it
@@ -288,35 +377,35 @@ export function useRandomCall() {
       window.clearTimeout(drawTimerRef.current);
       setDrawing(false);
     });
-    socket.on("rc:extend-requested", () => setPartnerWantsExtend(true));
-    socket.on("rc:extended", (d: { endsAt: string; extensions: number }) => {
+    socket.on("rc:extend-requested", ({ callId }: { callId: string }) => {
+      if (callRef.current?.callId === callId) setPartnerWantsExtend(true);
+    });
+    socket.on("rc:extended", (d: { callId: string; endsAt: string; extensions: number }) => {
+      if (callRef.current?.callId !== d.callId) return;
       const next = new Date(d.endsAt).getTime();
       setEndsAt(next);
       setPartnerWantsExtend(false);
       setIWantExtend(false);
       setJustExtended(true);
       setCall((c) => (c ? { ...c, endsAt: next, extensions: d.extensions } : c));
-      window.setTimeout(() => setJustExtended(false), 4000);
+      window.clearTimeout(extensionTimer.current);
+      extensionTimer.current = window.setTimeout(() => setJustExtended(false), 4000);
     });
     socket.on("rc:ended", (d: { callId: string; reason: string; endedByYou: boolean; xp?: number; seconds?: number }) => {
-      const info = callRef.current;
-      if (!info || info.callId !== d.callId) return;
-      teardownMedia();
-      setEnded({
-        callId: d.callId,
-        reason: d.reason,
-        endedByYou: d.endedByYou,
-        partnerName: info.partner.name,
-        partnerId: info.partner.id,
-        seconds: d.seconds ?? Math.max(0, Math.round((Date.now() - startedAtRef.current) / 1000)),
-        xp: d.xp ?? 0,
-        meTalkSeconds: Math.round(talkRef.current.me),
-        partnerTalkSeconds: Math.round(talkRef.current.partner),
-      });
-      setPhase("ended");
+      if (callRef.current?.callId === d.callId) finish(d.reason, d.endedByYou);
+      // The local hang-up already released media. Reconcile the server's final totals.
+      setEnded((prev) => prev?.callId === d.callId ? {
+        ...prev, reason: d.reason, endedByYou: d.endedByYou,
+        seconds: d.seconds ?? prev.seconds, xp: d.xp ?? prev.xp,
+      } : prev);
     });
     socket.on("rc:error", (e: CallError) => {
       setError(e);
+      if (callRef.current) {
+        setIWantExtend(false);
+        return;
+      }
+      setPhase((p) => p === "searching" ? "setup" : p);
       if (e.code === "VOICE_UNAVAILABLE") setPhase("setup");
       if (e.code === "NEEDS_CONSENT") setPhase("setup");
       if (e.code === "RESTRICTED" || e.code === "BANNED" || e.code === "UNDERAGE") {
@@ -327,7 +416,10 @@ export function useRandomCall() {
 
     return () => {
       // Leaving the page hangs up (otherwise the partner waits for the grace period)
-      if (callRef.current && phaseRef.current === "in-call") {
+      window.clearTimeout(drawTimerRef.current);
+      window.clearTimeout(extensionTimer.current);
+      if (phaseRef.current === "searching") socket.emit("rc:leave");
+      if (callRef.current) {
         socket.emit("rc:end", { callId: callRef.current.callId });
       }
       socket.removeAllListeners();
@@ -335,7 +427,7 @@ export function useRandomCall() {
       socketRef.current = null;
       teardownMedia();
     };
-  }, [startCall, teardownMedia]);
+  }, [startCall, teardownMedia, finish]);
 
   // ---- Clock, talk time and silence while a call is on ----
   useEffect(() => {
@@ -371,6 +463,11 @@ export function useRandomCall() {
   const join = useCallback(
     (prefs: { level: CallLevel; goal: CallGoal; language: string }) => {
       setError(null);
+      if (!socketRef.current?.connected) {
+        setError({ code: "OFFLINE", message: "Wait for the connection to return, then try again." });
+        return;
+      }
+      cancelled.current = false;
       setWaitedSeconds(0);
       setPhase("searching");
       socketRef.current?.emit("rc:join", prefs);
@@ -379,16 +476,39 @@ export function useRandomCall() {
   );
 
   const cancel = useCallback(() => {
+    cancelled.current = true;
     socketRef.current?.emit("rc:leave");
     setPhase("setup");
   }, []);
 
   const endCall = useCallback(() => {
-    if (callRef.current) socketRef.current?.emit("rc:end", { callId: callRef.current.callId });
+    const id = callRef.current?.callId;
+    if (!id) return;
+    finish("LEFT", true);
+    socketRef.current?.emit("rc:end", { callId: id });
+  }, [finish]);
+
+  const retryAudio = useCallback(() => {
+    if (callRef.current && !roomRef.current) void connectMedia(callRef.current, false);
+  }, [connectMedia]);
+
+  const startAudio = useCallback(async () => {
+    const room = roomRef.current;
+    if (!room) return;
+    try {
+      await room.startAudio();
+      if (roomRef.current === room) setPlaybackBlocked(!room.canPlaybackAudio);
+    } catch {
+      if (roomRef.current === room) setPlaybackBlocked(true);
+    }
+  }, []);
+
+  const reconnect = useCallback(() => {
+    socketRef.current?.disconnect().connect();
   }, []);
 
   const extend = useCallback(() => {
-    if (!callRef.current) return;
+    if (!callRef.current || !socketRef.current?.connected) return;
     setIWantExtend(true);
     socketRef.current?.emit("rc:extend", { callId: callRef.current.callId });
   }, []);
@@ -420,17 +540,27 @@ export function useRandomCall() {
 
   const toggleMute = useCallback(async () => {
     const room = roomRef.current;
-    if (!room) return;
+    if (!room || micBusyRef.current || mediaState !== "connected") return;
+    micBusyRef.current = true;
+    setMicBusy(true);
     const next = !muted;
     try {
       const support = microphoneSupport();
       if (!next && support !== "ok") throw new MicrophoneUnavailableError(support);
       await room.localParticipant.setMicrophoneEnabled(!next);
+      if (roomRef.current !== room) return;
+      setMicError(null);
       setMuted(next);
     } catch (micProblem) {
+      if (roomRef.current !== room) return;
       setMicError(isMicrophoneUnavailable(micProblem) ? microphoneErrorMessage(micProblem) : "Could not change your microphone.");
+    } finally {
+      if (roomRef.current === room) {
+        micBusyRef.current = false;
+        setMicBusy(false);
+      }
     }
-  }, [muted]);
+  }, [muted, mediaState]);
 
   const reset = useCallback(() => {
     callRef.current = null;
@@ -463,6 +593,12 @@ export function useRandomCall() {
     justExtended,
     muted,
     micError,
+    micBusy,
+    retryAudio,
+    playbackBlocked,
+    startAudio,
+    loadingSlow,
+    reconnect,
     meSpeaking,
     partnerSpeaking,
     talk,

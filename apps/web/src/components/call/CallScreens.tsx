@@ -28,6 +28,7 @@ export const CallAvatar: React.FC<{
   ring?: string;
 }> = ({ name, avatarUrl, size = 96, speaking = false, ring = COLORS.live }) => {
   const reduce = useReducedMotion();
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
   return (
     <div className="relative" style={{ width: size, height: size }}>
       {speaking && !reduce && (
@@ -49,8 +50,8 @@ export const CallAvatar: React.FC<{
           transition: "box-shadow 150ms",
         }}
       >
-        {avatarUrl ? (
-          <img src={avatarUrl} alt="" className="h-full w-full object-cover" />
+        {avatarUrl && avatarUrl !== failedUrl ? (
+          <img onError={() => setFailedUrl(avatarUrl)} src={avatarUrl} alt="" className="h-full w-full object-cover" />
         ) : (
           initials(name)
         )}
@@ -106,16 +107,16 @@ export const SearchingScreen: React.FC<{
           ))}
         <CallAvatar name={userName} avatarUrl={userAvatar} size={112} ring={COLORS.live} />
       </div>
-      <h2 className="mt-2 font-serif text-2xl" style={{ color: COLORS.textPrimary }}>
+      <h2 role="status" className="mt-2 font-serif text-2xl" style={{ color: COLORS.textPrimary }}>
         {tr("Looking for a partner...")}</h2>
       <p className="mt-1 text-sm" style={{ color: COLORS.textMuted }}>
         {waiting > 1 ? tr("{waiting} people are looking right now", { waiting }) : tr("You are the first one here")}
         {" · "}
-        {waitedSeconds}s
+        <span className="font-mono tabular-nums">{Math.floor(waitedSeconds / 60)}:{String(waitedSeconds % 60).padStart(2, "0")}</span>
       </p>
       <p className="mt-6 flex min-h-[2.5rem] max-w-xs items-start gap-2 text-xs" style={{ color: COLORS.textSecondary }}>
         <Lightbulb className="mt-0.5 h-3.5 w-3.5 shrink-0" style={{ color: COLORS.spotlight }} />
-        {TIPS[tip]}
+        {tr(TIPS[tip])}
       </p>
       <button
         onClick={onCancel}
@@ -237,11 +238,15 @@ export const InCallScreen: React.FC<{
   drawing: boolean;
   muted: boolean;
   micError: string | null;
+  micBusy: boolean;
+  playbackBlocked: boolean;
+  onStartAudio: () => void;
+  onRetryAudio: () => void;
   meSpeaking: boolean;
   partnerSpeaking: boolean;
   talk: { me: number; partner: number };
   silent: boolean;
-  mediaState: "connecting" | "connected" | "reconnecting";
+  mediaState: "connecting" | "connected" | "reconnecting" | "failed";
   partnerWantsExtend: boolean;
   iWantExtend: boolean;
   justExtended: boolean;
@@ -313,7 +318,7 @@ export const InCallScreen: React.FC<{
           </span>
         </div>
         {p.extras.reactionFloat}
-        {p.mediaState !== "connected" && (
+        {(p.mediaState === "connecting" || p.mediaState === "reconnecting") && (
           <span
             className="absolute right-3 top-3 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px]"
             style={{ background: COLORS.spotlightDim, color: COLORS.spotlight }}
@@ -325,9 +330,23 @@ export const InCallScreen: React.FC<{
         )}
       </div>
 
-      {p.micError && (
+      {(p.mediaState === "failed" || p.playbackBlocked) && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 text-sm"
+          style={{ background: COLORS.surfaceRaised, color: COLORS.textPrimary, borderColor: COLORS.borderLight }}>
+          <span role="alert">{p.mediaState === "failed"
+            ? tr("Audio disconnected. You’ll rejoin muted.")
+            : tr("Your browser paused the call audio.")}</span>
+          <button className="rounded-full px-4 py-2.5 font-semibold"
+            style={{ background: COLORS.spotlight, color: COLORS.void }}
+            onClick={p.mediaState === "failed" ? p.onRetryAudio : p.onStartAudio}>
+            {p.mediaState === "failed" ? tr("Retry audio") : tr("Play audio")}
+          </button>
+        </div>
+      )}
+
+      {p.micError && p.mediaState === "connected" && (
         <p className="rounded-xl border px-3 py-2 text-center text-xs" role="alert" style={{ borderColor: `color-mix(in srgb, ${COLORS.danger} 33.3%, transparent)`, color: COLORS.danger }}>
-          {p.micError}
+          {tr(p.micError)}
         </p>
       )}
 
@@ -348,7 +367,7 @@ export const InCallScreen: React.FC<{
 
       <div className="space-y-2">{p.extras.inbox}</div>
 
-      {p.silent && (
+      {p.silent && p.mediaState === "connected" && !p.playbackBlocked && (
         <motion.p
           initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
@@ -374,27 +393,31 @@ export const InCallScreen: React.FC<{
         {p.extras.composer}
       </div>
 
-      {/* Controls */}
-      <div className="flex items-center justify-center gap-3">
+      {/* Keep hang-up and mute within reach while reading cards and captions. */}
+      <div role="group" aria-label={tr("Call controls")}
+        className="sticky bottom-2 z-20 mx-auto flex max-w-full flex-wrap items-center justify-center gap-2 rounded-3xl border p-2 shadow-xl sm:gap-3"
+        style={{ background: COLORS.surfaceRaised, borderColor: COLORS.borderLight, bottom: "max(0.5rem, env(safe-area-inset-bottom))" }}>
         <button
           onClick={p.onMute}
-          aria-pressed={p.muted}
+          disabled={p.micBusy || p.mediaState !== "connected"}
+          aria-busy={p.micBusy}
           aria-label={p.muted ? tr("Unmute") : tr("Mute")}
-          className="flex h-14 w-14 items-center justify-center rounded-full border transition-colors"
+          className="flex h-12 items-center justify-center gap-1.5 rounded-full border px-3 text-sm font-semibold transition-colors disabled:opacity-60 sm:h-14 sm:px-5"
           style={{
             borderColor: p.muted ? COLORS.danger : COLORS.borderLight,
             background: p.muted ? `color-mix(in srgb, ${COLORS.danger} 13.3%, transparent)` : "transparent",
             color: p.muted ? COLORS.danger : COLORS.textPrimary,
           }}
         >
-          {p.muted ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
+          {p.micBusy ? <Loader2 className="h-5 w-5 animate-spin" /> : p.muted ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
+          {p.muted ? tr("Unmute") : tr("Mute")}
         </button>
 
         {canExtend && (
           <button
             onClick={p.onExtend}
             disabled={p.iWantExtend}
-            className="inline-flex h-14 items-center gap-2 rounded-full px-5 text-sm font-semibold disabled:opacity-70"
+            className="order-last inline-flex h-11 items-center gap-2 rounded-full px-4 text-sm font-semibold disabled:opacity-70 sm:order-none sm:h-14"
             style={{ background: COLORS.spotlight, color: COLORS.void }}
           >
             <Plus className="h-4 w-4" />
@@ -405,7 +428,7 @@ export const InCallScreen: React.FC<{
         <button
           onClick={p.onEnd}
           aria-label={tr("End call")}
-          className="flex h-14 items-center gap-2 rounded-full px-6 text-sm font-semibold"
+          className="flex h-12 items-center gap-2 rounded-full px-4 text-sm font-semibold sm:h-14 sm:px-6"
           style={{ background: COLORS.danger, color: "var(--sx-text-ffffff)" }}
         >
           <PhoneOff className="h-5 w-5" />

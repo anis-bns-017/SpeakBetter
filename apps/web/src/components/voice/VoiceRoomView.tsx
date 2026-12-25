@@ -37,7 +37,6 @@ import React, {
   useCallback,
   useMemo,
   useDeferredValue,
-  type RefObject,
 } from "react";
 import {
   AlertCircle,
@@ -95,6 +94,8 @@ import {
 } from "../../hooks/useVoice";
 import { useAuth } from "../../contexts/useAuth";
 
+import { useRoomHotkeys } from "./shared/useRoomHotkeys";
+export type { RoomHotkeyHandlers } from "./shared/useRoomHotkeys";
 import { AudioControls } from "./AudioControls";
 import { VoiceRoomHeader } from "./shared/VoiceRoomHeader";
 import { LeaveConfirmationModal } from "./shared/LeaveConfirmationModal";
@@ -165,131 +166,6 @@ import { tr, msg } from "../../i18n/core";
 // ============================================================
 // 1. HOOKS
 // ============================================================
-
-
-
-const isTypingTarget = (target: EventTarget | null) => {
-  const el = target as HTMLElement | null;
-  if (!el) return false;
-  const tag = el.tagName;
-  return (
-    tag === "INPUT" ||
-    tag === "TEXTAREA" ||
-    tag === "SELECT" ||
-    el.isContentEditable
-  );
-};
-
-export interface RoomHotkeyHandlers {
-  onToggleMute: () => void;
-  onToggleDeafen: () => void;
-  onToggleHand: () => void;
-  onToggleChat: () => void;
-  onShowShortcuts: () => void;
-  onEscape: () => boolean;
-  onSend: () => void;
-  onQuickReaction?: (slot: number) => void;
-  onClap?: () => void;
-  composerRef: RefObject<HTMLTextAreaElement | null>;
-}
-
-function useRoomHotkeys(handlers: RoomHotkeyHandlers) {
-  const ref = useRef(handlers);
-  useEffect(() => {
-    ref.current = handlers;
-  });
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const h = ref.current;
-      const key = e.key.toLowerCase();
-      const mod = e.ctrlKey || e.metaKey;
-
-      if (e.key === "Escape") {
-        if (h.onEscape()) e.preventDefault();
-        return;
-      }
-
-      if (mod && e.shiftKey) {
-        if (key === "m") {
-          e.preventDefault();
-          h.onToggleMute();
-        } else if (key === "h") {
-          e.preventDefault();
-          h.onToggleHand();
-        } else if (key === "d") {
-          e.preventDefault();
-          h.onToggleDeafen();
-        }
-        return;
-      }
-
-      if (
-        e.key === "Enter" &&
-        !e.shiftKey &&
-        !e.isComposing &&
-        document.activeElement &&
-        document.activeElement === h.composerRef.current
-      ) {
-        e.preventDefault();
-        h.onSend();
-        return;
-      }
-
-      if (mod || e.altKey || isTypingTarget(e.target)) return;
-
-      if (h.onQuickReaction && /^[1-6]$/.test(e.key) && !e.repeat) {
-        e.preventDefault();
-        h.onQuickReaction(Number(e.key));
-        return;
-      }
-      if (key === "a" && h.onClap && !e.repeat) {
-        e.preventDefault();
-        h.onClap();
-        return;
-      }
-
-      if (e.key === "?") {
-        e.preventDefault();
-        h.onShowShortcuts();
-      } else if (key === "m") {
-        h.onToggleMute();
-      } else if (key === "c") {
-        e.preventDefault();
-        h.onToggleChat();
-      }
-    };
-
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-}
-
-function useRemoteAudioOutput({
-  volume,
-  deafened,
-}: {
-  volume: number;
-  deafened: boolean;
-}) {
-  useEffect(() => {
-    const apply = () => {
-      document.querySelectorAll<HTMLMediaElement>("audio").forEach((el) => {
-        if (
-          typeof MediaStream !== "undefined" &&
-          el.srcObject instanceof MediaStream
-        ) {
-          el.muted = deafened;
-          el.volume = Math.max(0, Math.min(1, volume / 100));
-        }
-      });
-    };
-    apply();
-    const observer = new MutationObserver(apply);
-    observer.observe(document.body, { childList: true, subtree: true });
-    return () => observer.disconnect();
-  }, [volume, deafened]);
-}
 
 function useRoomDocumentTitle(
   roomName: string | undefined,
@@ -1821,6 +1697,8 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
 
   const liveKitOptions = useMemo(
     () => ({
+      volume,
+      deafened: isDeafened,
       onAudioLevel: (level: number) => {
         smoothedAudioRef.current =
           smoothedAudioRef.current * AUDIO_LEVEL_SMOOTHING +
@@ -1831,7 +1709,7 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
         if (userId === user?.id) broadcastSpeaking(isSpeaking);
       },
     }),
-    [user?.id, broadcastSpeaking],
+    [user?.id, broadcastSpeaking, volume, isDeafened],
   );
 
   const liveKitResult = useLiveKitRoom(
@@ -1864,7 +1742,6 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
   /** Listening-only member of a stage room (LiveKit is the source of truth for mic rights) */
   const isAudience = isStageRoom && isLiveKitConnected && !canPublish;
 
-  useRemoteAudioOutput({ volume, deafened: isDeafened });
   useRoomDocumentTitle(room?.name, unreadCount);
 
   const connectionQuality: "excellent" | "good" | "poor" = isMockMode
@@ -2120,7 +1997,7 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
   const handleToggleMute = useCallback(async () => {
     try {
       const muted = await toggleMute();
-      if (socket && isConnected)
+      if (muted !== undefined && socket && isConnected)
         socket.emit("voice:mute-self", { roomId, muted });
     } catch {
       toast.error(
@@ -2948,10 +2825,8 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
     onToggleChat: () => setShowChat((v) => !v),
     onShowShortcuts: () => togglePanel("shortcuts"),
     onEscape: handleEscape,
-    onSend: handleSendMessage,
     onQuickReaction: handleQuickReaction,
     onClap: handleClap,
-    composerRef: textareaRef,
   });
 
   const chatPanelMessages = messages;

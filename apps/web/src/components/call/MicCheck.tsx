@@ -16,7 +16,9 @@ export const MicCheck: React.FC = () => {
   const [unavailable, setUnavailable] = useState("");
   const stopRef = useRef<(() => void) | null>(null);
 
+  const attempt = useRef(0);
   const stop = useCallback(() => {
+    attempt.current++;
     stopRef.current?.();
     stopRef.current = null;
   }, []);
@@ -25,12 +27,14 @@ export const MicCheck: React.FC = () => {
 
   const start = async () => {
     stop();
+    const current = attempt.current;
     setState("starting");
     setLevel(0);
     let stream: MediaStream;
     try {
       stream = await getMicrophone(true);
     } catch (error) {
+      if (current !== attempt.current) return;
       if (isMicrophoneUnavailable(error)) {
         setUnavailable(error.message);
         setState("unavailable");
@@ -40,15 +44,29 @@ export const MicCheck: React.FC = () => {
       setState(name === "NotFoundError" || name === "OverconstrainedError" ? "missing" : "denied");
       return;
     }
+    if (current !== attempt.current) {
+      stream.getTracks().forEach((track) => track.stop());
+      return;
+    }
     setLabel(stream.getAudioTracks()[0]?.label ?? "");
 
     const AudioCtx =
       window.AudioContext ??
       (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    const context = new AudioCtx();
-    const analyser = context.createAnalyser();
-    analyser.fftSize = 512;
-    context.createMediaStreamSource(stream).connect(analyser);
+    let context: AudioContext | undefined;
+    let analyser: AnalyserNode;
+    try {
+      context = new AudioCtx();
+      analyser = context.createAnalyser();
+      analyser.fftSize = 512;
+      context.createMediaStreamSource(stream).connect(analyser);
+    } catch {
+      stream.getTracks().forEach((track) => track.stop());
+      void context?.close().catch(() => undefined);
+      setUnavailable(tr("This browser can’t display the microphone level."));
+      setState("unavailable");
+      return;
+    }
     const data = new Uint8Array(analyser.fftSize);
 
     let frame = 0;
@@ -62,17 +80,19 @@ export const MicCheck: React.FC = () => {
       setLevel(value);
       if (value > 0.18 && !heard) {
         heard = true;
-        setState("heard");
+        cleanup();
+        return;
       }
       if (performance.now() - startedAt < 12_000) frame = requestAnimationFrame(tick);
       else cleanup();
     };
     const cleanup = () => {
+      stopRef.current = null;
       cancelAnimationFrame(frame);
       stream.getTracks().forEach((t) => t.stop());
-      void context.close();
+      void context?.close().catch(() => undefined);
       setLevel(0);
-      setState((s) => (s === "heard" ? "heard" : "idle"));
+      setState(heard ? "heard" : "idle");
     };
     stopRef.current = cleanup;
     setState("listening");
@@ -113,7 +133,7 @@ export const MicCheck: React.FC = () => {
           {state === "listening" ? tr("Stop") : state === "idle" || failed ? tr("Test") : tr("Test again")}
         </button>
       </div>
-      {(state === "listening" || state === "heard") && (
+      {state === "listening" && (
         <div
           className="mt-3 h-2 overflow-hidden rounded-full"
           style={{ background: COLORS.border }}
